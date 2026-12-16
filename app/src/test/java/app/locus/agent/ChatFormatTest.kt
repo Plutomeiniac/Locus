@@ -55,4 +55,15 @@ class ChatFormatTest {
         assertTrue(ChatFormat.thinkCapable("{%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\\n\\n</think>\\n\\n' }}{%- endif %}"))
         assertFalse(ChatFormat.thinkCapable(null))
     }
+
+    @Test fun changingContextGoesAfterToolsSoTheToolListStaysCached() {
+        val tool = Tools.all().first().spec
+        val sys = { notes: List<String> -> AgentLoop.systemPrompt(listOf("Docs"), notes, "Monday", "Device: X.") }
+        val a = ChatFormat.render(sys(emptyList()), listOf(tool), emptyList(), ToolDialect.JSON, thinking = false)
+        val b = ChatFormat.render(sys(listOf("#1: likes tea")), listOf(tool), emptyList(), ToolDialect.JSON, thinking = false)
+        assertFalse(a.contains('\u0000'))
+        assertTrue(a.indexOf("</tools>") < a.indexOf("Today is Monday"))
+        assertTrue(a.indexOf("## Rules") < a.indexOf("<tools>"))
+        assertTrue(a.commonPrefixWith(b).length > a.indexOf("</tools>"))
+    }
 }

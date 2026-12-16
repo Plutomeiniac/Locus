@@ -26,6 +26,9 @@ object ChatFormat {
         else if (chatTemplate.contains("<tool_call>")) ToolDialect.JSON
         else ToolDialect.XML
 
+    /** Splits a system prompt into a stable head (before the tools) and a changing tail (after them). */
+    const val CONTEXT = "\n\u0000context\u0000\n"
+
     fun render(
         system: String,
         tools: List<ToolSpec>,
@@ -36,6 +39,8 @@ object ChatFormat {
         thinkCapable: Boolean = true,
     ): String {
         val sb = StringBuilder()
+        val head = system.substringBefore(CONTEXT)
+        val tail = system.substringAfter(CONTEXT, "")
         sb.append("<|im_start|>system\n")
         if (tools.isNotEmpty()) {
             when (dialect) {
@@ -64,16 +69,18 @@ object ChatFormat {
                         </IMPORTANT>
                         """.trimIndent()
                     )
-                    sb.append("\n\n").append(system)
+                    sb.append("\n\n").append(head)
+                    if (tail.isNotEmpty()) sb.append("\n\n").append(tail)
                 }
                 ToolDialect.JSON -> {
-                    sb.append(system)
+                    sb.append(head)
                     sb.append("\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>")
                     tools.forEach { sb.append('\n').append(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), it.toCompactSchema())) }
                     sb.append("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>")
+                    if (tail.isNotEmpty()) sb.append("\n\n").append(tail)
                 }
             }
-        } else sb.append(system)
+        } else sb.append(head).append(if (tail.isEmpty()) "" else "\n\n" + tail)
         sb.append("<|im_end|>\n")
 
         val lastUser = history.indexOfLast { it.role == "user" }

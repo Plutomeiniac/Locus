@@ -222,13 +222,9 @@ class AgentLoop(
         fun systemPrompt(roots: List<String>, memories: List<String>, today: String, deviceNote: String, internet: Boolean = false, skills: List<Skill> = emptyList()): String = buildString {
             append("You are Locus, a private assistant that runs entirely on the user's phone. ")
             append(if (internet) "Only web searches and pages you open with the web tools use the internet.\n" else "Nothing leaves the device.\n")
-            append("Today is $today. $deviceNote\n\n")
-            append("## Files\n")
-            if (roots.isEmpty()) append("No folders are authorized yet. If the user asks about files, tell them to add a folder in Permissions.\n")
-            else append("You can only access these authorized folders. Every path starts with one of them:\n").append(roots.joinToString("\n") { "- /$it" }).append('\n')
+            append("$deviceNote\n\n")
             append(
                 """
-                |
                 |## Rules
                 |- Use tools to look at files before answering questions about them. Never invent file names, contents or results.
                 |- Only claim an action happened if a tool result confirms it.
@@ -251,6 +247,12 @@ class AgentLoop(
                 |- Never type passwords. If a site needs a login, ask the user to log in on the Browser screen.
                 """.trimMargin()
             )
+            // Everything below changes (date, folders, skills, notes). ChatFormat puts it after the tool list, so a
+            // change only re-processes this tail instead of the ~1.3k-token tool list (40-100 s on a hot phone).
+            append(ChatFormat.CONTEXT)
+            append("Today is $today.\n\n## Files\n")
+            if (roots.isEmpty()) append("No folders are authorized yet. If the user asks about files, tell them to add a folder in Permissions.\n")
+            else append("You can only access these authorized folders. Every path starts with one of them:\n").append(roots.joinToString("\n") { "- /$it" }).append('\n')
             // Only enabled skills, and only one line each: every prompt token costs ~15-50 ms on a phone CPU.
             if (skills.isNotEmpty()) {
                 append("\n\n## Skills\nWhen a request matches a skill, call use_skill first.\n")
