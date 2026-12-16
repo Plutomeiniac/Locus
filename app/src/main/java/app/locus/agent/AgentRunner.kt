@@ -11,7 +11,9 @@ import app.locus.data.ConversationEntity
 import app.locus.data.LocusDb
 import app.locus.data.MessageEntity
 import app.locus.data.TaskEntity
+import app.locus.engine.AppSettings
 import app.locus.engine.DeviceProfiler
+import app.locus.engine.EngineState
 import app.locus.engine.EngineException
 import app.locus.engine.LlamaEngine
 import app.locus.engine.SettingsRepo
@@ -80,7 +82,39 @@ class AgentRunner(
     private val _approval = MutableStateFlow<PendingApproval?>(null)
     val approval: StateFlow<PendingApproval?> = _approval.asStateFlow()
 
-    init { scope.launch { db.tasks().failOrphans() } }
+    init {
+        scope.launch { db.tasks().failOrphans() }
+        // Pre-process the system prompt + tool list as soon as a model is ready, so the first message only pays
+        // for its own tokens (the prompt prefix is reused from the KV cache). ~1.7k tokens = 25-70 s on a phone CPU.
+        scope.launch { engine.state.collect { if (it is EngineState.Ready) warmUp() } }
+    }
+
+    private suspend fun systemFor(s: AppSettings): String {
+        val prof = DeviceProfiler.profile(context)
+        return AgentLoop.systemPrompt(
+            roots = fs.roots().map { it.label },
+            memories = db.memory().recent(25).map { "#${it.id}: ${it.text}" },
+            today = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()),
+            deviceNote = "Device: ${prof.manufacturer} ${prof.model}.",
+            internet = s.internetTools,
+        )
+    }
+
+    private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null)
+
+    /** Fills the KV cache with the system prompt. Safe to call any time; a real run waits on the engine lock. */
+    fun warmUp() {
+        if (_state.value.running) return
+        scope.launch {
+            runCatching {
+                val model = engine.loaded ?: return@launch
+                val s = settings.get()
+                val think = ChatFormat.thinkCapable(model.chatTemplate)
+                val prompt = ChatFormat.render(systemFor(s), toolsFor(s).map { it.spec }, emptyList(), ChatFormat.dialectFor(model.chatTemplate), false, think)
+                engine.generate(prompt, 0) {}
+            }
+        }
+    }
 
     fun respond(approved: Boolean) {
         _approval.value?.answer?.complete(approved)
@@ -150,17 +184,10 @@ class AgentRunner(
                 history.any { (it.role == "tool" && !it.content.startsWith(WebTools.MARK)) || (it.role == "user" && it.content.contains("<attachment ")) }
             val thinkCapable = ChatFormat.thinkCapable(model.chatTemplate)
             if (!thinkCapable) ctx.assistantPrefill = ""
-            val prof = DeviceProfiler.profile(context)
-            val system = AgentLoop.systemPrompt(
-                roots = fs.roots().map { it.label },
-                memories = db.memory().recent(25).map { "#${it.id}: ${it.text}" },
-                today = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()),
-                deviceNote = "Device: ${prof.manufacturer} ${prof.model}.",
-                internet = s.internetTools,
-            )
+            val system = systemFor(s)
             val loop = AgentLoop(
                 gen = engine, ctx = ctx,
-                tools = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null),
+                tools = toolsFor(s),
                 dialect = ChatFormat.dialectFor(model.chatTemplate),
                 config = AgentConfig(maxSteps = s.maxSteps, maxTokensPerStep = s.maxTokens, thinking = s.thinking && thinkCapable, thinkCapable = thinkCapable,
                     approveWritesAfterReading = s.approveWritesAfterReading, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),

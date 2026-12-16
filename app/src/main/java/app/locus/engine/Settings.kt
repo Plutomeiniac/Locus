@@ -19,7 +19,7 @@ data class AppSettings(
     val activeModel: String? = null,
     val contextLength: Int = 8192,
     val threads: Int = 0,           // 0 = automatic (performance cores)
-    val batch: Int = 256,
+    val batch: Int = 512,
     val temperature: Float = 0.6f,
     val topK: Int = 20,
     val topP: Float = 0.95f,

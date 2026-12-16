@@ -33,6 +33,10 @@ std::string g_cpu_variant;
 bool g_gpu_loaded = false;
 
 void log_cb(ggml_log_level level, const char *text, void *) {
+    // Debug output is thousands of lines per load (graph dumps); drop it and its continuation lines.
+    static ggml_log_level last = GGML_LOG_LEVEL_INFO;
+    if (level == GGML_LOG_LEVEL_CONT) level = last; else last = level;
+    if (level == GGML_LOG_LEVEL_DEBUG) return;
     int prio = level == GGML_LOG_LEVEL_ERROR ? ANDROID_LOG_ERROR : level == GGML_LOG_LEVEL_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_DEBUG;
     __android_log_write(prio, "llama", text);
 }

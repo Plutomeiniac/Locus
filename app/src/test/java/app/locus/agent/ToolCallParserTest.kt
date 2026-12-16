@@ -17,6 +17,19 @@ class ToolCallParserTest {
         assertEquals("/Documents", out.calls[0].args!!["path"]!!.jsonPrimitive.content)
     }
 
+    @Test fun recoversCallWithMissingOpenTag() {
+        // Seen on device with Qwen3-4B-Instruct-2507: the opening tag was dropped.
+        val p = ToolCallParser.parse("{\"name\": \"list_authorized_folders\", \"arguments\": {}}\n</tool_call>")
+        assertEquals(1, p.calls.size)
+        assertEquals("list_authorized_folders", p.calls[0].name)
+        assertEquals("", p.content)
+    }
+
+    @Test fun recoversBareJsonCallButNotProse() {
+        assertEquals("recall", ToolCallParser.parse("{\"name\": \"recall\", \"arguments\": {\"query\": \"x\"}}").calls.single().name)
+        assertTrue(ToolCallParser.parse("Here is JSON: {\"name\": \"a\"}").calls.isEmpty())
+    }
+
     @Test fun parsesXmlFunctionCall() {
         val out = ToolCallParser.parse("<tool_call>\n<function=delete_items>\n<parameter=paths>\n[\"/D/a.txt\", \"/D/b.txt\"]\n</parameter>\n</function>\n</tool_call>")
         assertEquals("delete_items", out.calls.single().name)

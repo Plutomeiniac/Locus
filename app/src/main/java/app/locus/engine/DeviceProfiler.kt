@@ -35,7 +35,7 @@ data class DeviceProfile(
     val isAdreno get() = gpuRenderer.contains("Adreno", ignoreCase = true)
     val totalRamGb get() = totalRamBytes / 1_073_741_824.0
     /** Default thread count: performance cores only, which is faster and cooler than using every core. */
-    val recommendedThreads get() = perfCores.coerceIn(2, 6)
+    val recommendedThreads get() = perfCores.coerceIn(2, 8)
 }
 
 data class LiveStats(
@@ -73,8 +73,10 @@ object DeviceProfiler {
         val freqs = (0 until Runtime.getRuntime().availableProcessors()).map { cpu ->
             runCatching { File("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_max_freq").readText().trim().toInt() / 1000 }.getOrDefault(0)
         }
-        val minF = freqs.filter { it > 0 }.minOrNull() ?: 0
-        val perf = if (minF == 0) (freqs.size / 2).coerceAtLeast(2) else freqs.count { it > minF }.let { if (it == 0) freqs.size else it }
+        // Big cores = within 70% of the fastest core. Counting only "faster than the slowest" fails on all-big-core
+        // chips (Snapdragon 8 Elite: 6 x 3.6 GHz + 2 x 4.6 GHz) and would pick 2 threads instead of 6+.
+        val maxF = freqs.maxOrNull() ?: 0
+        val perf = if (maxF == 0) (freqs.size / 2).coerceAtLeast(2) else freqs.count { it >= maxF * 0.7 }
         val features = runCatching {
             File("/proc/cpuinfo").readLines().firstOrNull { it.startsWith("Features") }?.substringAfter(':')?.trim()?.split(' ')?.toSet()
         }.getOrNull() ?: emptySet()

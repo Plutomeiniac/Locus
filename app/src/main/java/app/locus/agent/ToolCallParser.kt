@@ -24,6 +24,7 @@ object ToolCallParser {
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
     private val thinkRe = Regex("<think>(.*?)(</think>|$)", RegexOption.DOT_MATCHES_ALL)
     private val callRe = Regex("<tool_call>(.*?)(</tool_call>|$)", RegexOption.DOT_MATCHES_ALL)
+    private val bareCall = Regex("\\{\\s*\"name\"\\s*:\\s*\"[A-Za-z_][A-Za-z0-9_]*\"\\s*,\\s*\"(arguments|parameters)\"\\s*:.*\\}", RegexOption.DOT_MATCHES_ALL)
     private val fnRe = Regex("<function=([^>\\s]+)>(.*?)(</function>|$)", RegexOption.DOT_MATCHES_ALL)
     private val paramRe = Regex("<parameter=([^>\\s]+)>(.*?)</parameter>", RegexOption.DOT_MATCHES_ALL)
 
@@ -39,6 +40,13 @@ object ToolCallParser {
         thinkRe.findAll(text).forEach { thinking.append(it.groupValues[1]) }
         text = thinkRe.replace(text, "")
 
+        // Small models sometimes drop the opening tag ("{...}</tool_call>") or emit a bare {"name":..,"arguments":..}.
+        if (!text.contains("<tool_call>")) {
+            val close = text.indexOf("</tool_call>")
+            val brace = text.indexOf('{')
+            if (close >= 0) text = text.substring(0, if (brace in 0 until close) brace else 0) + "<tool_call>" + text.substring(if (brace in 0 until close) brace else 0)
+            else if (bareCall.matches(text.trim())) text = "<tool_call>" + text.trim() + "</tool_call>"
+        }
         var calls = callRe.findAll(text).map { parseCall(it.groupValues[1].trim()) }.toList()
         val content = callRe.replace(text, "").trim()
         var think = thinking.toString()
