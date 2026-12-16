@@ -110,6 +110,7 @@ private fun TaskSummary(t: app.locus.data.TaskEntity, pad: androidx.compose.foun
     val app = LocalApp.current
     val navigate = LocalNavigate.current
     val type = MaterialTheme.typography
+    @android.annotation.SuppressLint("ProduceStateDoesNotAssignValue") // value is assigned; lint misreads the keyed overload
     val steps by produceState<List<TimelineItem>>(emptyList(), t.id, t.steps) { value = withContext(Dispatchers.Default) { app.runner.decodeSteps(t) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
         item("last") {

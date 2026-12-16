@@ -108,9 +108,11 @@ fun ModelsScreen() {
     val run by app.runner.state.collectAsStateWithLifecycle()
     val downloads by remember { app.models.downloads() }.collectAsStateWithLifecycle(emptyList())
     val profile by produceState<DeviceProfile?>(null) { value = withContext(Dispatchers.Default) { DeviceProfiler.profile(ctx) } }
+    @android.annotation.SuppressLint("ProduceStateDoesNotAssignValue") // value is assigned; lint misreads the keyed overload
     val free by produceState(-1L, models, downloads) { value = withContext(Dispatchers.IO) { app.models.freeBytes() } }
 
     // id -> file name for download rows.
+    @android.annotation.SuppressLint("ProduceStateDoesNotAssignValue") // value is assigned; lint misreads the keyed overload
     val names by produceState(emptyMap<UUID, String>(), downloads.map { it.id }, enqueuedNames.size) {
         value = withContext(Dispatchers.IO) {
             val wm = WorkManager.getInstance(ctx)

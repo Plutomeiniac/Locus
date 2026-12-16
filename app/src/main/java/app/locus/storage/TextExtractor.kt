@@ -69,7 +69,7 @@ class TextExtractor(context: Context) {
             if (bytes.take(8000).count { it == 0.toByte() } > 0) throw FsException("File looks binary, not text.")
             val dec = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
             val s = try { dec.decode(java.nio.ByteBuffer.wrap(bytes)).toString() } catch (_: CharacterCodingException) { String(bytes, Charsets.ISO_8859_1) }
-            return s.removePrefix("﻿").take(maxChars)
+            return s.removePrefix("\uFEFF").take(maxChars)
         }
 
         fun zipXmlText(input: InputStream, entryName: String, maxChars: Int): String {
