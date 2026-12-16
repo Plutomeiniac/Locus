@@ -1,0 +1,112 @@
+# Locus
+
+A fully local personal AI agent for Android. Locus runs GGUF models with llama.cpp on the
+device, and works on folders you authorize through the Storage Access Framework (SAF).
+After a model is downloaded, it needs no network.
+
+- Native Kotlin + Jetpack Compose. No web view, no root.
+- Default model: Qwen3 4B Instruct 2507 (Q4_K_M, 2.5 GB).
+- Agent loop: plan, call tools, inspect results, recover from failures.
+- 18 tools: list, search, read (text/PDF/DOCX/ODT), find duplicates, organize, copy, move,
+  rename, delete (to trash), write, reports, summaries, persistent memory.
+- Reads run automatically. Delete, move and overwrite always ask first. Creating files asks
+  first after the agent has read untrusted content. Every change is logged and can be undone.
+
+See `docs/RESEARCH.md` for design decisions, reused components and the safety model.
+
+## Install the APK
+
+1. Copy `Locus-0.1.0-arm64.apk` to the phone.
+2. Open it in the Files app. Allow "Install unknown apps" for that app when asked.
+3. On Xiaomi/HyperOS: if the installer blocks it, turn off "Security scan" for that one install.
+
+Requirements: Android 10 (API 29) or later, arm64 phone. 8 GB RAM or more for the 4B model.
+
+Updates: install a newer APK over the old one. It must be signed with the same key
+(`D:\android-dev\keys\locus-release.jks`). Data and models are kept. Do not uninstall first:
+uninstalling deletes the downloaded models and the chat history.
+
+## Download a model
+
+Open **Models**. The app reads your RAM and marks one model "Recommended".
+
+- Tap **Download** on a catalog model. The download runs in the background, resumes after a
+  network drop, and is checked against the SHA-256 published by Hugging Face.
+- Or search Hugging Face from the same screen and pick any `.gguf` file.
+- Or tap **Import .gguf from storage** to copy a `.gguf` file you already have.
+
+Models live in `Android/data/app.locus/files/models/`, outside the APK.
+
+To copy a model from a PC instead:
+
+```sh
+adb push Qwen3-4B-Instruct-2507-Q4_K_M.gguf /sdcard/Android/data/app.locus/files/models/
+```
+
+Then open Models; it rescans the folder each time the screen opens.
+
+## First run
+
+1. Onboarding asks for notification permission, used only for the "agent running" and
+   download notifications.
+2. **Permissions**: add one or more folders. Start with a test folder, not your whole storage.
+3. **Models**: load a model.
+4. **Chat**: ask, for example, "find duplicate files in Downloads and show me what you would
+   delete". Approve or reject each change in the approval sheet.
+
+Undo any change from **History**. Deleted items go to `.locus-trash` inside the same folder.
+
+## Device testing checklist (Xiaomi 17 Pro Max)
+
+These cannot be checked on an emulator. Each needs the real phone.
+
+| Check | How | Expect |
+|-------|-----|--------|
+| Model load (CPU) | Models, load 4B Q4_K_M | Loads in under ~15 s |
+| CPU variant | Performance, system info | Shows an armv9.x variant (SME on 8 Elite Gen 5) |
+| CPU speed | Performance, Benchmark CPU | Prompt and generation tokens/s recorded |
+| GPU (OpenCL) | Performance, "Benchmark GPU vs CPU" | Probe passes; or falls back to CPU with a message. Never crashes the main app |
+| Thermal | 10-minute agent task | Status shown; pauses at "severe", stops at "critical" |
+| Background run | Start a task, lock the screen | Task continues (notification visible) |
+| Battery limits | Permissions, "Open battery settings" | Opens HyperOS autostart / no-restrictions screens |
+| Share menu | Share a PDF from Files to Locus | Appears as attachment in Chat |
+| SAF grant survives restart | Reboot phone | Folders still listed in Permissions |
+
+NPU: not used. The llama.cpp Hexagon backend needs Qualcomm's proprietary SDK, so it is not
+built. GPU speed is not claimed until the checklist above is run on the phone.
+
+## Build from source
+
+Toolchain (installed on `D:`): JDK 21, Android SDK 35, NDK 29.0.14206865, CMake 3.31.6.
+
+```sh
+source /d/android-dev/env.sh
+scripts/fetch-llama.sh            # vendors llama.cpp at the pinned commit
+scripts/build-opencl-sdk.sh       # optional: OpenCL headers + loader stub for the GPU backend
+./gradlew testDebugUnitTest lintDebug
+./gradlew assembleRelease         # needs keystore.properties
+```
+
+`local.properties`:
+
+```
+sdk.dir=D\:\\android-dev\\sdk
+locus.openclSdk=D\:/android-dev/opencl/sdk
+```
+
+`keystore.properties` (never commit it):
+
+```
+storeFile=D:/android-dev/keys/locus-release.jks
+storePassword=...
+keyAlias=locus
+keyPassword=...
+```
+
+Back up the keystore. Without it you cannot ship an update that keeps user data.
+
+## Privacy
+
+The only network traffic is to `huggingface.co` and its download CDN, for model search and
+model downloads. Conversations, files and memories never leave the phone. Android backup is
+disabled, so app data is not copied to cloud backups.
