@@ -237,7 +237,7 @@ class AgentRunner(
                 tools = toolsFor(s),
                 dialect = ChatFormat.dialectFor(model.chatTemplate),
                 config = AgentConfig(maxSteps = s.maxSteps, maxTokensPerStep = s.maxTokens, thinking = s.thinking && thinkCapable, thinkCapable = thinkCapable,
-                    approveWritesAfterReading = s.approveWritesAfterReading, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),
+                    approveWritesAfterReading = s.approveWritesAfterReading, autoApproveWeb = s.autoApproveWeb, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),
                 approve = { req ->
                     add(TimelineItem("approval", "Waiting for approval", req.summary, req.risk.name))
                     val d = CompletableDeferred<Boolean>()

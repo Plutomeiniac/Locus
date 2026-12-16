@@ -39,6 +39,8 @@ data class AgentConfig(
     val thinkCapable: Boolean = true,
     /** After untrusted document text was read, even non-destructive writes need approval. */
     val approveWritesAfterReading: Boolean = true,
+    /** User setting: web clicks/typing run without asking while no local data is in context. */
+    val autoApproveWeb: Boolean = false,
     val contextChars: Int = 8192 * 3,
     /** Context window in tokens; the prompt plus [maxTokensPerStep] must fit. 0 = only use [contextChars]. */
     val contextTokens: Int = 0,
@@ -156,7 +158,8 @@ class AgentLoop(
         }
         emit(AgentEvent.ToolPlanned(call.name, compactArgs(call.args), plan.summary, plan.risk, plan.changes))
 
-        val needsApproval = plan.risk == Risk.DESTRUCTIVE || plan.risk == Risk.INTERACT ||
+        val needsApproval = plan.risk == Risk.DESTRUCTIVE ||
+            (plan.risk == Risk.INTERACT && (!config.autoApproveWeb || ctx.localDataRead)) ||
             // Exfiltration guard: once local data is in context, the user sees every URL/query before it is sent.
             (plan.risk == Risk.NETWORK && ctx.localDataRead) ||
             (plan.risk == Risk.CREATE && ctx.tainted && config.approveWritesAfterReading)

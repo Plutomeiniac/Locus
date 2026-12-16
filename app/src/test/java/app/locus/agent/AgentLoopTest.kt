@@ -231,6 +231,17 @@ class AgentLoopTest {
         assertEquals(listOf("click 2", "type 3 shoes"), browser.log)
     }
 
+    @Test fun autoApproveWebSkipsInteractApprovalOnlyWithoutLocalData() = runBlocking {
+        val asked = ArrayList<ApprovalRequest>()
+        val cfg = AgentConfig(autoApproveWeb = true)
+        loop(Script(webCall("browser_click", "{\"id\":2}"), "done"), asked = asked, cfg = cfg, tools = withWeb).run("S", mutableListOf(ChatMsg("user", "q")))
+        assertTrue(asked.isEmpty())
+        loop(Script(call("read"), webCall("browser_click", "{\"id\":2}"), "done"), approve = false, asked = asked, cfg = cfg, tools = withWeb)
+            .run("S", mutableListOf(ChatMsg("user", "q")))
+        assertEquals(listOf(Risk.INTERACT), asked.map { it.risk })
+        assertEquals(listOf("click 2"), browser.log)
+    }
+
     @Test fun declinedInteractionDoesNotRunAndPasswordsAreRefused() = runBlocking {
         val h = mutableListOf(ChatMsg("user", "q"))
         loop(Script(webCall("browser_click", "{\"id\":2}"), webCall("browser_type", "{\"id\":4,\"text\":\"hunter2\"}"), "done"), approve = false, tools = withWeb).run("S", h)

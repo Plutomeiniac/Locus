@@ -169,6 +169,8 @@ the agent search the web (DuckDuckGo's HTML endpoint) and drive an in-app browse
   approval, and the approval shows the exact URL or query. Typing into a page and pressing any
   button always needs approval, showing the text, the element and the site. Locus never types
   passwords.
+- **Auto-approve web actions** (off by default, under Internet tools) lets clicks and typing run
+  without asking. It still asks once a task has read your files, an attachment or saved notes.
 - The Browser screen shows the same page the agent uses. You can log in to sites there yourself;
   cookies are kept on the phone. The browser only loads http(s) pages (cleartext http is blocked
   by the app's network policy), with no file access, downloads, location, camera or microphone.

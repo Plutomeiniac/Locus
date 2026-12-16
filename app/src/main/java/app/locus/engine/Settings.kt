@@ -35,6 +35,8 @@ data class AppSettings(
     val thermalGuard: Boolean = true,
     /** Lets the agent search the web and drive the in-app browser. Off by default. */
     val internetTools: Boolean = false,
+    /** Clicks and typing on web pages run without asking, until the task has read local data. */
+    val autoApproveWeb: Boolean = false,
     /** LoRA adapters by file name; enabled ones are applied after every model load. */
     val adapters: Map<String, AdapterPref> = emptyMap(),
 )
@@ -73,6 +75,7 @@ class SettingsRepo(private val context: Context) {
         val fa = booleanPreferencesKey("flash_attn")
         val maxSteps = intPreferencesKey("max_steps")
         val approveWrites = booleanPreferencesKey("approve_writes")
+        val autoWeb = booleanPreferencesKey("auto_approve_web")
         val thermal = booleanPreferencesKey("thermal_guard")
         val internet = booleanPreferencesKey("internet_tools")
         val adapters = stringPreferencesKey("lora_adapters")
@@ -104,6 +107,7 @@ class SettingsRepo(private val context: Context) {
             approveWritesAfterReading = p[K.approveWrites] ?: d.approveWritesAfterReading,
             thermalGuard = p[K.thermal] ?: d.thermalGuard,
             internetTools = p[K.internet] ?: d.internetTools,
+            autoApproveWeb = p[K.autoWeb] ?: d.autoApproveWeb,
             adapters = AdapterPref.decode(p[K.adapters]),
         )
     }
@@ -117,7 +121,7 @@ class SettingsRepo(private val context: Context) {
             p[K.temp] = s.temperature; p[K.topK] = s.topK; p[K.topP] = s.topP; p[K.minP] = s.minP; p[K.rep] = s.repeatPenalty
             p[K.maxTokens] = s.maxTokens; p[K.thinking] = s.thinking; p[K.gpu] = s.gpu; p[K.gpuLayers] = s.gpuLayers
             p[K.fa] = s.flashAttn; p[K.maxSteps] = s.maxSteps; p[K.approveWrites] = s.approveWritesAfterReading; p[K.thermal] = s.thermalGuard
-            p[K.internet] = s.internetTools
+            p[K.internet] = s.internetTools; p[K.autoWeb] = s.autoApproveWeb
             p[K.adapters] = AdapterPref.encode(s.adapters)
         }
     }

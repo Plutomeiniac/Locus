@@ -176,6 +176,11 @@ fun SettingsScreen() {
                                 "Your files and chats are never sent unless you approve.") { v ->
                             save { it.copy(internetTools = v) }
                         }
+                        if (s.internetTools) SwitchRow("Auto-approve web actions", s.autoApproveWeb,
+                            subtitle = "Clicks and typing on web pages run without asking. A web page can steer the agent, so it may press buttons you " +
+                                "would not (buy, send, delete). Once a task has read your files or notes, it still asks.") { v ->
+                            save { it.copy(autoApproveWeb = v) }
+                        }
                         SwitchRow("Pause when the phone is hot", s.thermalGuard,
                             subtitle = "Waits or stops generation when the phone overheats, protecting the battery and the device.") { v ->
                             save { it.copy(thermalGuard = v) }
