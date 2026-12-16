@@ -58,4 +58,10 @@ class ToolValidatorTest {
             assertEquals(n, Risk.DESTRUCTIVE, Tools.all().first { it.spec.name == n }.spec.risk)
         }
     }
+
+    @Test fun acceptsOptionalMarkerInArgName() {
+        val spec = ToolSpec("t", "d", listOf(Param("n", ParamType.INTEGER, "n", required = false)), Risk.READ)
+        val v = ToolValidator.validate(spec, kotlinx.serialization.json.buildJsonObject { put("n?", kotlinx.serialization.json.JsonPrimitive(3)) })
+        assertTrue(v is Validation.Ok)
+    }
 }

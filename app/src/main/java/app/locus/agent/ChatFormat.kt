@@ -36,7 +36,7 @@ object ChatFormat {
             when (dialect) {
                 ToolDialect.XML -> {
                     sb.append("# Tools\n\nYou have access to the following functions:\n\n<tools>")
-                    tools.forEach { sb.append('\n').append(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), it.toJsonSchema())) }
+                    tools.forEach { sb.append('\n').append(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), it.toCompactSchema())) }
                     sb.append("\n</tools>\n\n")
                     sb.append(
                         """
@@ -64,7 +64,7 @@ object ChatFormat {
                 ToolDialect.JSON -> {
                     sb.append(system)
                     sb.append("\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>")
-                    tools.forEach { sb.append('\n').append(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), it.toJsonSchema())) }
+                    tools.forEach { sb.append('\n').append(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), it.toCompactSchema())) }
                     sb.append("\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>")
                 }
             }

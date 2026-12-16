@@ -48,6 +48,22 @@ data class ToolSpec(
     val risk: Risk,
 ) {
     /** OpenAI-style function schema, which is what Qwen chat templates embed. */
+    /**
+     * Compact form used in prompts: ~45% fewer tokens than the full JSON schema, which matters because every prompt
+     * token costs ~15-50 ms on a phone CPU. Optional parameters end in "?"; the type and description share one string.
+     */
+    fun toCompactSchema(): JsonObject = buildJsonObject {
+        put("name", name)
+        put("description", description)
+        putJsonObject("parameters") {
+            params.forEach { p ->
+                val type = if (p.type == ParamType.STRING_ARRAY) "string[]" else p.type.json
+                val enum = p.enum?.let { " (one of: ${it.joinToString()})" } ?: ""
+                put(if (p.required) p.name else p.name + "?", "$type. ${p.description}$enum")
+            }
+        }
+    }
+
     fun toJsonSchema(): JsonObject = buildJsonObject {
         put("type", "function")
         putJsonObject("function") {
@@ -88,7 +104,9 @@ sealed interface Validation {
 }
 
 object ToolValidator {
-    fun validate(spec: ToolSpec, raw: JsonObject): Validation {
+    fun validate(spec: ToolSpec, rawIn: JsonObject): Validation {
+        // The compact prompt schema marks optional params as "name?"; accept that spelling from the model.
+        val raw = JsonObject(rawIn.mapKeys { it.key.removeSuffix("?") })
         val known = spec.params.associateBy { it.name }
         val unknown = raw.keys - known.keys
         if (unknown.isNotEmpty()) return Validation.Invalid("Unknown argument(s) ${unknown.joinToString()} for ${spec.name}. Allowed: ${known.keys.joinToString()}")

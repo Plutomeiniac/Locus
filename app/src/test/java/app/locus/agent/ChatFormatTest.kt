@@ -11,7 +11,7 @@ class ChatFormatTest {
     @Test fun jsonDialectMatchesQwen3Layout() {
         val p = ChatFormat.render("SYS", listOf(tool), listOf(ChatMsg("user", "hi")), ToolDialect.JSON, thinking = false)
         assertTrue(p.startsWith("<|im_start|>system\nSYS\n\n# Tools"))
-        assertTrue(p.contains("<tools>\n{\"type\":\"function\""))
+        assertTrue(p.contains("<tools>\n{\"name\":\"recall\",\"description\":\"Search memory\",\"parameters\":{\"query\":\"string. q\"}}"))
         assertTrue(p.contains("<|im_start|>user\nhi<|im_end|>\n"))
         assertTrue(p.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
     }
