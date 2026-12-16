@@ -87,7 +87,7 @@ object ChatFormat {
                     continue
                 }
                 // Qwen3 templates keep an (empty) think block on assistant turns after the last real user query.
-                "assistant" -> sb.append("<|im_start|>assistant\n").append(if (thinkCapable && i > lastUser) THINK_OFF else "").append(m.content.trim()).append("<|im_end|>\n")
+                "assistant" -> sb.append("<|im_start|>assistant\n").append(if (thinkCapable && i > lastUser) THINK_OFF else "").append(Untrusted.specialTokens(m.content.trim())).append("<|im_end|>\n")
                 else -> sb.append("<|im_start|>").append(m.role).append('\n').append(m.content).append("<|im_end|>\n")
             }
             i++

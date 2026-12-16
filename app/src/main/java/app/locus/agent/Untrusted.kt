@@ -15,6 +15,9 @@ object Untrusted {
         .replace("|>", "|$WJ>")
         .replace(tag) { m -> "<$WJ${m.groupValues[1]}${m.groupValues[2]}" }
 
+    /** Model output re-fed as history: break special tokens but keep the tool_call/think tags the parser needs. */
+    fun specialTokens(s: String): String = s.replace("<|", "<$WJ|").replace("|>", "|$WJ>")
+
     /** For attribute values such as attachment names. */
     fun attr(s: String): String = neutralize(s).replace("\"", "'").replace("\n", " ").take(200)
 }

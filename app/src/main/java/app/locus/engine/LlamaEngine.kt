@@ -156,7 +156,9 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
             withContext(dispatcher) {
                 val sess = session.takeIf { it != 0L } ?: throw EngineException("No model is loaded. Choose one in Models.")
                 LlamaNative.resetAbort(sess)
-                val handle = job?.invokeOnCompletion { if (it is CancellationException) cancelNow() }
+                // onCancelling: abort native decode as soon as cancel starts (e.g. withTimeout), not after the job ends.
+                @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
+                val handle = job?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { if (it is CancellationException) cancelNow() }
                 _busy.value = true
                 val out = StringBuilder()
                 val dec = Utf8Stream()

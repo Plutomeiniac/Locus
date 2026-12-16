@@ -156,7 +156,6 @@ fun ChatScreen(conversationId: Long) {
 
     // Shared content waits in ShareInbox until it is sent.
     LaunchedEffect(Unit) { ShareInbox.attachments.collect { list -> list.forEach { if (it !in attachments) attachments += it } } }
-    LaunchedEffect(Unit) { ShareInbox.text.collect { if (it.isNotEmpty() && input.isBlank()) input = it } }
 
     LaunchedEffect(Unit) {
         if (app.engine.state.value !is EngineState.Empty) return@LaunchedEffect
@@ -190,7 +189,6 @@ fun ChatScreen(conversationId: Long) {
             input = ""
             attachments.clear()
             ShareInbox.attachments.value = emptyList()
-            ShareInbox.text.value = ""
         }
     }
 

@@ -141,7 +141,10 @@ class AgentLoop(
             }
         }
         return try {
-            done(true, withTimeout(config.toolTimeoutMs) { withContext(Dispatchers.IO) { plan.run() } })
+            val out = withTimeout(config.toolTimeoutMs) { withContext(Dispatchers.IO) { plan.run() } }
+            // File names and contents are attacker-controlled; anything read from disk taints later writes.
+            if (plan.risk == Risk.READ && call.name != "list_authorized_folders") ctx.tainted = true
+            done(true, out)
         } catch (e: TimeoutCancellationException) {
             done(false, "Tool timed out after ${config.toolTimeoutMs / 1000}s.")
         } catch (e: CancellationException) { throw e } catch (e: FsException) {

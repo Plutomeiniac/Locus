@@ -46,7 +46,7 @@ class AgentLoopTest {
         }
     }
 
-    private val tools = listOf(fake("read", Risk.READ, taints = true), fake("make", Risk.CREATE), fake("wipe", Risk.DESTRUCTIVE))
+    private val tools = listOf(fake("read", Risk.READ, taints = true), fake("make", Risk.CREATE), fake("wipe", Risk.DESTRUCTIVE), fake("list", Risk.READ))
 
     private fun loop(gen: Generator, approve: Boolean = true, cfg: AgentConfig = AgentConfig(), events: MutableList<AgentEvent> = ArrayList(), asked: MutableList<ApprovalRequest> = ArrayList()) =
         AgentLoop(gen, tools, ToolContext(SafFs(ContextWrapper(null)), NoDb(), null, { _, _ -> "" }, 1), ToolDialect.JSON, cfg,
@@ -91,6 +91,14 @@ class AgentLoopTest {
         assertEquals(listOf("make", "read", "make"), ran)
         assertEquals(1, asked.size)
         assertTrue(asked[0].tainted)
+    }
+
+    @Test fun anyReadToolTaintsEvenWithoutSettingItItself() = runBlocking {
+        // File names from a listing are attacker-controlled, so a write after a listing needs approval.
+        val asked = ArrayList<ApprovalRequest>()
+        loop(Script(call("list"), call("make"), "done"), asked = asked).run("S", mutableListOf(ChatMsg("user", "q")))
+        assertEquals(listOf("list", "make"), ran)
+        assertEquals(1, asked.size)
     }
 
     @Test fun unknownToolAndBadArgsAreReportedToModel() = runBlocking {

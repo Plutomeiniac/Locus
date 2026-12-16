@@ -27,7 +27,7 @@ class AgentPathTest {
 
     @Test fun validatesNames() {
         assertTrue(AgentPath.validName("report.md").isSuccess)
-        listOf("", "a/b", "a:b", "a*b", "q?", "x|y", "dot.", "..", "<x>").forEach { assertTrue(it, AgentPath.validName(it).isFailure) }
+        listOf("", "a/b", "a:b", "a*b", "q?", "x|y", "dot.", "..", "<x>", "evil\u202Etxt.exe", "a\u200Bb").forEach { assertTrue(it, AgentPath.validName(it).isFailure) }
     }
 
     @Test fun childRejectsBadNames() {

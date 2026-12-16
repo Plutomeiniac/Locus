@@ -41,6 +41,8 @@ value class AgentPath private constructor(val segments: List<String>) {
                 n == "." || n == ".." -> Result.failure(IllegalArgumentException("Invalid name."))
                 n.contains('/') -> Result.failure(IllegalArgumentException("Name may not contain '/'."))
                 forbidden.containsMatchIn(n) -> Result.failure(IllegalArgumentException("Name contains a forbidden character (\" * : < > ? | \\)."))
+                n.any { Character.getType(it) == Character.FORMAT.toInt() || it.isISOControl() } ->
+                    Result.failure(IllegalArgumentException("Name contains invisible or control characters."))
                 n.length > 255 -> Result.failure(IllegalArgumentException("Name too long."))
                 n.endsWith(".") || n.endsWith(" ") -> Result.failure(IllegalArgumentException("Name may not end with '.' or space."))
                 else -> Result.success(n)
