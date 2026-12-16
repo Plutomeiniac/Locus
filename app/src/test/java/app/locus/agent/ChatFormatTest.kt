@@ -48,4 +48,11 @@ class ChatFormatTest {
         assertEquals(ToolDialect.JSON, ChatFormat.dialectFor("{% if tools %}<tool_call>\n{\"name\": ...}"))
         assertEquals(ToolDialect.XML, ChatFormat.dialectFor("<tool_call>\n<function=x>"))
     }
+
+    @Test fun instruct2507IsNotThinkCapable() {
+        // Excerpts: Instruct-2507 strips <think> from history but has no enable_thinking switch.
+        assertFalse(ChatFormat.thinkCapable("{%- if '</think>' in content %}{%- set content = content.split('</think>')[-1] %}{%- endif %}"))
+        assertTrue(ChatFormat.thinkCapable("{%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\\n\\n</think>\\n\\n' }}{%- endif %}"))
+        assertFalse(ChatFormat.thinkCapable(null))
+    }
 }

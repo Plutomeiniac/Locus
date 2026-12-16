@@ -14,7 +14,12 @@ object ChatFormat {
     private val json = Json { encodeDefaults = true }
     const val THINK_OFF = "<think>\n\n</think>\n\n"
 
-    fun thinkCapable(chatTemplate: String?) = chatTemplate.isNullOrBlank() || chatTemplate.contains("<think>")
+    /**
+     * Hybrid models (Qwen3, Qwen3.5) switch thinking off with an empty think block; their templates read `enable_thinking`.
+     * Instruct-2507 also mentions <think> (only to strip it) but was never trained with the block: adding it made the
+     * model drop tags and repeat tool calls on device. So key on `enable_thinking`, not on "<think>".
+     */
+    fun thinkCapable(chatTemplate: String?) = chatTemplate?.contains("enable_thinking") == true
 
     fun dialectFor(chatTemplate: String?): ToolDialect =
         if (chatTemplate == null || chatTemplate.contains("<function=") || chatTemplate.contains("qwen3_5") ) ToolDialect.XML

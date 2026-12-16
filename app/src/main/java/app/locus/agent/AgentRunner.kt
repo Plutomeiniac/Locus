@@ -100,6 +100,25 @@ class AgentRunner(
         )
     }
 
+    /**
+     * Diagnostics, off by default: only when Android/data/app.locus/files/debug/enable exists (creatable via adb, not by
+     * other apps) each step's exact prompt and raw output are written next to it. Stays on the device.
+     */
+    private fun debugTrace(gen: Generator, taskId: Long): Generator {
+        val dir = context.getExternalFilesDir("debug") ?: return gen
+        if (!java.io.File(dir, "enable").exists()) return gen
+        var step = 0
+        return object : Generator {
+            override suspend fun generate(prompt: String, maxTokens: Int, onToken: (String) -> Unit): String {
+                val n = ++step
+                val out = gen.generate(prompt, maxTokens, onToken)
+                runCatching { java.io.File(dir, "task$taskId-step$n.txt").writeText("=== PROMPT ===\n$prompt\n=== OUTPUT ===\n$out\n") }
+                return out
+            }
+            override suspend fun countTokens(text: String) = gen.countTokens(text)
+        }
+    }
+
     private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null)
 
     /** Fills the KV cache with the system prompt. Safe to call any time; a real run waits on the engine lock. */
@@ -186,7 +205,7 @@ class AgentRunner(
             if (!thinkCapable) ctx.assistantPrefill = ""
             val system = systemFor(s)
             val loop = AgentLoop(
-                gen = engine, ctx = ctx,
+                gen = debugTrace(engine, taskId), ctx = ctx,
                 tools = toolsFor(s),
                 dialect = ChatFormat.dialectFor(model.chatTemplate),
                 config = AgentConfig(maxSteps = s.maxSteps, maxTokensPerStep = s.maxTokens, thinking = s.thinking && thinkCapable, thinkCapable = thinkCapable,
