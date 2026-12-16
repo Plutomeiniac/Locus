@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.cxx/
+*.jks
+keystore.properties
+.idea/
+third_party/llama.cpp/
