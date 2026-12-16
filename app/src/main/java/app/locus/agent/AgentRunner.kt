@@ -72,6 +72,7 @@ class AgentRunner(
     private val engine: LlamaEngine,
     private val settings: SettingsRepo,
     private val browser: BrowserController,
+    private val skills: SkillStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -97,6 +98,7 @@ class AgentRunner(
             today = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()),
             deviceNote = "Device: ${prof.manufacturer} ${prof.model}.",
             internet = s.internetTools,
+            skills = skills.enabled(),
         )
     }
 
@@ -119,7 +121,7 @@ class AgentRunner(
         }
     }
 
-    private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null)
+    private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null, skills.enabled())
 
     /** Fills the KV cache with the system prompt. Safe to call any time; a real run waits on the engine lock. */
     fun warmUp() {

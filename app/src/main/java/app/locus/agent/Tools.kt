@@ -28,11 +28,11 @@ object Tools {
     const val MAX_RESULT = 6000
 
     /** Web tools are only offered (and only callable) when [web] is given, i.e. internet tools are on. */
-    fun all(web: WebTools? = null): List<Tool> = listOf(
+    fun all(web: WebTools? = null, skills: List<Skill> = emptyList()): List<Tool> = listOf(
         listFolders, listDirectory, searchFiles, readDocument, searchContents, findDuplicates, summarizeDocuments,
         createFolder, writeFile, copyItems, moveItems, renameItem, deleteItems, organizeFolder, generateReport,
         remember, recall, forget,
-    ) + web?.all().orEmpty()
+    ) + web?.all().orEmpty() + listOfNotNull(skills.takeIf { it.isNotEmpty() }?.let { useSkillTool(it) })
 
     val listFolders = tool("list_authorized_folders", "List the folders the user has authorized. All paths start with one of these.", Risk.READ) { _, ctx ->
         read("List authorized folders") {

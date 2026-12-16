@@ -22,5 +22,8 @@ object LlamaNative {
         session: Long, prompt: ByteArray, maxTokens: Int, temp: Float, topK: Int, topP: Float, minP: Float,
         repeatPenalty: Float, seed: Int, sink: ByteSink,
     ): String
+    @JvmStatic external fun loadLora(model: Long, path: String): Long
+    @JvmStatic external fun freeLora(adapter: Long)
+    @JvmStatic external fun applyLoras(session: Long, adapters: LongArray, scales: FloatArray)
     @JvmStatic external fun bench(session: Long, pp: Int, tg: Int): String
 }

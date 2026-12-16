@@ -36,6 +36,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.locus.engine.AdapterPref
 import app.locus.engine.AppSettings
 import app.locus.engine.CatalogModel
 import app.locus.engine.DeviceProfile
@@ -86,6 +88,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 /**
@@ -100,11 +103,12 @@ fun ModelsScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { TpsHistory.start(app.engine); withContext(Dispatchers.IO) { app.models.refresh() } }
+    LaunchedEffect(Unit) { TpsHistory.start(app.engine); withContext(Dispatchers.IO) { app.models.refresh(); app.models.refreshAdapters() } }
 
     val state by app.engine.state.collectAsStateWithLifecycle()
     val settings by app.settings.flow.collectAsStateWithLifecycle(AppSettings())
     val models by app.models.models.collectAsStateWithLifecycle()
+    val adapters by app.models.adapters.collectAsStateWithLifecycle()
     val run by app.runner.state.collectAsStateWithLifecycle()
     val downloads by remember { app.models.downloads() }.collectAsStateWithLifecycle(emptyList())
     val profile by produceState<DeviceProfile?>(null) { value = withContext(Dispatchers.Default) { DeviceProfiler.profile(ctx) } }
@@ -140,6 +144,23 @@ fun ModelsScreen() {
     var showHf by remember { mutableStateOf(false) }
     var importProgress by remember { mutableStateOf<Float?>(null) }
     var importJob by remember { mutableStateOf<Job?>(null) }
+    var confirmDeleteAdapter by remember { mutableStateOf<File?>(null) }
+
+    // Saves the change, then applies it to the loaded model; a rejected adapter rolls the setting back.
+    fun changeAdapters(change: (Map<String, AdapterPref>) -> Map<String, AdapterPref>) = scope.launchCatching(snack) {
+        val before = app.settings.get().adapters
+        app.settings.update { it.copy(adapters = change(it.adapters)) }
+        if (app.engine.loaded != null) try { app.engine.setAdapters(app.settings.get()) } catch (e: Exception) {
+            app.settings.update { it.copy(adapters = before) }; throw e
+        }
+    }
+
+    val adapterImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launchCatching(snack) {
+            val f = app.models.importAdapter(uri) { app.engine.checkAdapter(it) }
+            snack.showSnackbar("Imported ${f.name}. Turn it on in Adapters.")
+        }
+    }
 
     fun load(m: LocalModel) = scope.launchCatching(snack) {
         app.settings.update { it.copy(activeModel = m.id) }
@@ -183,6 +204,7 @@ fun ModelsScreen() {
                             Stat("Threads", "${m.threads}")
                             Stat("GPU layers", if (m.gpuLayers == 0) "CPU only" else "${m.gpuLayers}")
                             Stat("Load time", "%.1f s".format(m.loadMs / 1000.0))
+                            if (m.adapters.isNotEmpty()) Stat("Adapters", m.adapters.joinToString())
                         }
                         is EngineState.Loading -> Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                             Text("Loading ${st.name}…", style = MaterialTheme.typography.bodyLarge)
@@ -227,6 +249,26 @@ fun ModelsScreen() {
                     }
                 }
                 item { ListRow("Browse Hugging Face", subtitle = "Search any GGUF model", icon = Icons.Outlined.Search, onClick = { showHf = true }) }
+
+                item { SectionHeader("Adapters") }
+                items(adapters, key = { "lora:" + it.name }) { f -> Column {
+                    val pref = settings.adapters[f.name] ?: AdapterPref()
+                    ListRow(f.nameWithoutExtension, subtitle = "LoRA · ${fmtBytes(f.length())}", trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(pref.enabled, { on -> changeAdapters { it + (f.name to pref.copy(enabled = on)) } }, enabled = loaded != null && !busy)
+                            IconButton(onClick = { confirmDeleteAdapter = f }, enabled = !busy) { Icon(Icons.Outlined.Delete, "Delete ${f.name}", tint = C.textMuted) }
+                        }
+                    })
+                    if (pref.enabled) SliderRow("Scale", pref.scale, 0f..2f, { "%.2f".format(it) }, enabled = loaded != null && !busy) { v ->
+                        changeAdapters { it + (f.name to pref.copy(scale = AdapterPref.clamp(v))) }
+                    }
+                    Hairline() }
+                }
+                item {
+                    ListRow("Import LoRA adapter (.gguf)", icon = Icons.Outlined.FileOpen,
+                        subtitle = if (loaded == null) "Load the base model first; adapters must match it." else "Must be converted for ${loaded.name}. Changing adapters re-reads the prompt once.",
+                        onClick = if (loaded == null || busy) null else ({ adapterImporter.launch(arrayOf("*/*")) }))
+                }
 
                 val visible = downloads.filter { it.state != WorkInfo.State.SUCCEEDED && it.state != WorkInfo.State.CANCELLED }
                 if (visible.isNotEmpty()) {
@@ -297,6 +339,19 @@ fun ModelsScreen() {
                 }
             },
             onDismiss = { confirmDelete = null })
+    }
+
+    confirmDeleteAdapter?.let { f ->
+        ConfirmDialog("Delete ${f.nameWithoutExtension}?", "This removes the adapter file from this phone.", "Delete",
+            onConfirm = {
+                confirmDeleteAdapter = null
+                scope.launchCatching(snack) {
+                    app.settings.update { it.copy(adapters = it.adapters - f.name) }
+                    if (app.engine.loaded != null) app.engine.setAdapters(app.settings.get())
+                    withContext(Dispatchers.IO) { app.models.deleteAdapter(f) }
+                }
+            },
+            onDismiss = { confirmDeleteAdapter = null })
     }
 
     if (showHf) HfSheet(

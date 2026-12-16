@@ -35,7 +35,24 @@ data class AppSettings(
     val thermalGuard: Boolean = true,
     /** Lets the agent search the web and drive the in-app browser. Off by default. */
     val internetTools: Boolean = false,
+    /** LoRA adapters by file name; enabled ones are applied after every model load. */
+    val adapters: Map<String, AdapterPref> = emptyMap(),
 )
+
+data class AdapterPref(val enabled: Boolean = false, val scale: Float = 1f) {
+    companion object {
+        fun clamp(scale: Float) = if (scale.isNaN()) 1f else scale.coerceIn(0f, 2f)
+
+        /** One "enabled<TAB>scale<TAB>file" line per adapter. Imported file names never contain tabs or newlines. */
+        fun encode(m: Map<String, AdapterPref>): String = m.entries.joinToString("\n") { (f, p) -> "${if (p.enabled) 1 else 0}\t${clamp(p.scale)}\t$f" }
+
+        fun decode(s: String?): Map<String, AdapterPref> = s.orEmpty().lines().mapNotNull { line ->
+            val parts = line.split('\t')
+            val scale = parts.getOrNull(1)?.toFloatOrNull()
+            if (parts.size != 3 || parts[2].isBlank() || scale == null) null else parts[2] to AdapterPref(parts[0] == "1", clamp(scale))
+        }.toMap()
+    }
+}
 
 class SettingsRepo(private val context: Context) {
     private object K {
@@ -58,6 +75,7 @@ class SettingsRepo(private val context: Context) {
         val approveWrites = booleanPreferencesKey("approve_writes")
         val thermal = booleanPreferencesKey("thermal_guard")
         val internet = booleanPreferencesKey("internet_tools")
+        val adapters = stringPreferencesKey("lora_adapters")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { p -> read(p) }
@@ -86,6 +104,7 @@ class SettingsRepo(private val context: Context) {
             approveWritesAfterReading = p[K.approveWrites] ?: d.approveWritesAfterReading,
             thermalGuard = p[K.thermal] ?: d.thermalGuard,
             internetTools = p[K.internet] ?: d.internetTools,
+            adapters = AdapterPref.decode(p[K.adapters]),
         )
     }
 
@@ -99,6 +118,7 @@ class SettingsRepo(private val context: Context) {
             p[K.maxTokens] = s.maxTokens; p[K.thinking] = s.thinking; p[K.gpu] = s.gpu; p[K.gpuLayers] = s.gpuLayers
             p[K.fa] = s.flashAttn; p[K.maxSteps] = s.maxSteps; p[K.approveWrites] = s.approveWritesAfterReading; p[K.thermal] = s.thermalGuard
             p[K.internet] = s.internetTools
+            p[K.adapters] = AdapterPref.encode(s.adapters)
         }
     }
 }

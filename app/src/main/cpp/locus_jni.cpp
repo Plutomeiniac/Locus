@@ -352,6 +352,37 @@ Java_app_locus_engine_LlamaNative_generate(JNIEnv *env, jclass, jlong h, jbyteAr
     return utf(env, o.str());
 }
 
+// Loads a GGUF LoRA adapter for this model. Returns 0 if the file is not an adapter or does not match the model
+// (llama.cpp checks general.type, the architecture and every tensor shape). Freed with the model if not freed earlier.
+JNIEXPORT jlong JNICALL
+Java_app_locus_engine_LlamaNative_loadLora(JNIEnv *env, jclass, jlong hm, jstring jpath) {
+    std::string path = jstr(env, jpath);
+    return reinterpret_cast<jlong>(llama_adapter_lora_init(reinterpret_cast<llama_model *>(hm), path.c_str()));
+}
+
+JNIEXPORT void JNICALL
+Java_app_locus_engine_LlamaNative_freeLora(JNIEnv *, jclass, jlong h) {
+    if (h) llama_adapter_lora_free(reinterpret_cast<llama_adapter_lora *>(h));
+}
+
+// Sets the active adapters (empty arrays = none). The KV cache was computed with the old weights, so it is dropped.
+JNIEXPORT void JNICALL
+Java_app_locus_engine_LlamaNative_applyLoras(JNIEnv *env, jclass, jlong h, jlongArray jhandles, jfloatArray jscales) {
+    auto *s = reinterpret_cast<Session *>(h);
+    jsize n = env->GetArrayLength(jhandles);
+    std::vector<jlong> hs(n);
+    std::vector<float> scales(n);
+    std::vector<llama_adapter_lora *> ads(n);
+    if (n > 0) {
+        env->GetLongArrayRegion(jhandles, 0, n, hs.data());
+        env->GetFloatArrayRegion(jscales, 0, n, scales.data());
+    }
+    for (jsize i = 0; i < n; ++i) ads[i] = reinterpret_cast<llama_adapter_lora *>(hs[i]);
+    llama_set_adapters_lora(s->ctx, n > 0 ? ads.data() : nullptr, (size_t) n, n > 0 ? scales.data() : nullptr);
+    llama_memory_clear(llama_get_memory(s->ctx), true);
+    s->cached.clear();
+}
+
 /** Synthetic benchmark: prompt processing of pp tokens and generation of tg tokens. Returns "pp_tok_s tg_tok_s". */
 JNIEXPORT jstring JNICALL
 Java_app_locus_engine_LlamaNative_bench(JNIEnv *env, jclass, jlong h, jint pp, jint tg) {

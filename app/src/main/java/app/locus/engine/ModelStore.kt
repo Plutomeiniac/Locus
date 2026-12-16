@@ -47,18 +47,44 @@ class ModelStore(private val context: Context) {
     fun freeBytes(): Long = dir.usableSpace
 
     /** Copies a user-picked .gguf (via the system file picker) into model storage after checking it really is GGUF. */
-    suspend fun import(uri: Uri, onProgress: (Float) -> Unit): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun import(uri: Uri, onProgress: (Float) -> Unit): LocalModel {
+        val target = copyIn(uri, dir, onProgress)
+        refresh()
+        return scan().first { it.file == target }
+    }
+
+    // ---- LoRA adapters: same storage rules as models, in their own folder ----
+
+    val adapterDir: File = adapterDir(context)
+    private val _adapters = MutableStateFlow(scanAdapters())
+    val adapters = _adapters.asStateFlow()
+
+    fun refreshAdapters() { _adapters.value = scanAdapters() }
+    private fun scanAdapters() = adapterDir.listFiles { f -> f.isFile && f.name.endsWith(".gguf", true) }.orEmpty().sortedBy { it.name.lowercase() }
+
+    /** Copies a picked adapter in; [check] must confirm llama.cpp accepts it for the loaded model, otherwise it is removed again. */
+    suspend fun importAdapter(uri: Uri, check: suspend (File) -> Boolean): File {
+        val f = copyIn(uri, adapterDir) {}
+        val ok = try { check(f) } catch (e: Exception) { f.delete(); throw e }
+        if (!ok) { f.delete(); throw EngineException("This adapter does not match the loaded model.") }
+        refreshAdapters()
+        return f
+    }
+
+    fun deleteAdapter(f: File) { if (f.parentFile == adapterDir) f.delete(); refreshAdapters() }
+
+    private suspend fun copyIn(uri: Uri, dir: File, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val cr = context.contentResolver
         var name = "imported.gguf"; var size = -1L
         cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) { name = c.getString(0) ?: name; if (!c.isNull(1)) size = c.getLong(1) }
         }
         name = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        if (!name.endsWith(".gguf", true)) throw EngineException("Only .gguf model files can be imported.")
+        if (!name.endsWith(".gguf", true)) throw EngineException("Only .gguf files can be imported.")
         cr.openInputStream(uri)?.use { if (!isGguf(it)) throw EngineException("$name is not a valid GGUF file.") } ?: throw EngineException("Cannot open file.")
         if (size > 0 && size + 200L * 1024 * 1024 > freeBytes()) throw EngineException("Not enough free storage to import ${size / 1_048_576} MB.")
         val target = File(dir, name)
-        if (target.exists()) throw EngineException("A model named $name already exists.")
+        if (target.exists()) throw EngineException("A file named $name already exists.")
         val part = File(dir, "$name.part")
         try {
             cr.openInputStream(uri)!!.use { input ->
@@ -75,8 +101,7 @@ class ModelStore(private val context: Context) {
             }
             if (!part.renameTo(target)) throw EngineException("Could not finalize import.")
         } finally { part.delete() }
-        refresh()
-        scan().first { it.file == target }
+        target
     }
 
     // ---- Downloads (WorkManager so they survive the app being backgrounded) ----
@@ -102,6 +127,8 @@ class ModelStore(private val context: Context) {
     companion object {
         const val TAG = "model-download"
         fun workName(path: String) = "dl:" + path.substringAfterLast('/')
+
+        fun adapterDir(context: Context): File = (context.getExternalFilesDir("adapters") ?: File(context.filesDir, "adapters")).apply { mkdirs() }
 
         fun isGguf(input: InputStream): Boolean {
             val magic = ByteArray(4)

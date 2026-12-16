@@ -33,6 +33,8 @@ data class LoadedModel(
     val threads: Int,
     val gpuLayers: Int,
     val loadMs: Long,
+    /** Active LoRA adapters as "name x scale"; a change re-emits Ready, which re-warms the prompt cache. */
+    val adapters: List<String> = emptyList(),
 )
 
 data class GenStats(val promptTokens: Int, val reused: Int, val genTokens: Int, val promptMs: Long, val genMs: Long, val stop: String) {
@@ -60,6 +62,8 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
     // Read from other threads by cancelNow(); writes and native free happen under sessionLock.
     @Volatile private var session = 0L
     private val sessionLock = Any()
+    // Active LoRA adapters: file path -> (handle, scale). Only touched on the engine thread under [lock].
+    private var loras: Map<String, Pair<Long, Float>> = emptyMap()
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Empty)
     val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -129,9 +133,56 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
                 info["size"]?.toLongOrNull() ?: file.length(), info["params"]?.toLongOrNull() ?: 0, ctxTrain, ctx, threads, gpuLayers,
                 System.currentTimeMillis() - t0,
             )
-            _state.value = EngineState.Ready(lm)
-            lm
+            // A stale or mismatched adapter must not block the model itself; it is just skipped.
+            val ready = lm.copy(adapters = applyLorasLocked(wantedLoras(s), strict = false))
+            _state.value = EngineState.Ready(ready)
+            ready
         }
+    }
+
+    private fun wantedLoras(s: AppSettings): List<Pair<File, Float>> {
+        val dir = ModelStore.adapterDir(context)
+        return s.adapters.filter { it.value.enabled && it.value.scale > 0f }.mapNotNull { (name, p) -> File(dir, name).takeIf { it.isFile }?.let { it to p.scale } }
+    }
+
+    /** Applies the enabled adapters from [s] to the loaded model. Throws if one does not fit the model. */
+    suspend fun setAdapters(s: AppSettings) = lock.withLock {
+        withContext(dispatcher) {
+            val lm = loaded ?: throw EngineException("Load a model first.")
+            val names = applyLorasLocked(wantedLoras(s), strict = true)
+            _state.value = EngineState.Ready(lm.copy(adapters = names))
+        }
+    }
+
+    /** True if llama.cpp accepts [f] as a LoRA adapter for the loaded model (it checks type, architecture and shapes). */
+    suspend fun checkAdapter(f: File): Boolean = lock.withLock {
+        withContext(dispatcher) {
+            if (model == 0L) throw EngineException("Load the base model first; adapters are checked against it.")
+            val h = LlamaNative.loadLora(model, f.absolutePath)
+            if (h != 0L) LlamaNative.freeLora(h)  // a fresh handle, never one of the active ones
+            h != 0L
+        }
+    }
+
+    private fun applyLorasLocked(want: List<Pair<File, Float>>, strict: Boolean): List<String> {
+        val sess = session.takeIf { it != 0L } ?: return emptyList()
+        val next = LinkedHashMap<String, Pair<Long, Float>>()
+        val fresh = ArrayList<Long>()
+        for ((f, scale) in want) {
+            val h = loras[f.path]?.first ?: LlamaNative.loadLora(model, f.absolutePath).also { if (it != 0L) fresh += it }
+            if (h == 0L) {
+                if (strict) { fresh.forEach { LlamaNative.freeLora(it) }; throw EngineException("${f.name}: this adapter does not match the loaded model.") }
+                Log.w(TAG, "skipping adapter ${f.name}: does not match the model"); continue
+            }
+            next[f.path] = h to scale
+        }
+        val names = next.map { (path, v) -> "${File(path).nameWithoutExtension} x%.2f".format(java.util.Locale.US, v.second) }
+        if (next == loras) return names
+        // Cached KV was computed with the old weights; applyLoras drops it.
+        LlamaNative.applyLoras(sess, next.values.map { it.first }.toLongArray(), next.values.map { it.second }.toFloatArray())
+        loras.filterKeys { it !in next }.values.forEach { LlamaNative.freeLora(it.first) }
+        loras = next
+        return names
     }
 
     private fun enableGpuLocked(): Boolean {
@@ -143,6 +194,7 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
 
     private fun unloadLocked() {
         synchronized(sessionLock) { if (session != 0L) { val s = session; session = 0; LlamaNative.freeSession(s) } }
+        loras = emptyMap()  // llama.cpp frees adapters together with their model
         if (model != 0L) { LlamaNative.freeModel(model); model = 0 }
     }
 

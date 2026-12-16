@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Folder
@@ -56,6 +57,7 @@ import app.locus.ui.files.HistoryScreen
 import app.locus.ui.files.MemoryScreen
 import app.locus.ui.files.OnboardingScreen
 import app.locus.ui.files.PermissionsScreen
+import app.locus.ui.files.SkillsScreen
 import app.locus.ui.files.TaskDetailScreen
 import app.locus.ui.models.ModelsScreen
 import app.locus.ui.models.PerformanceScreen
@@ -70,6 +72,7 @@ object Routes {
     const val FILES = "files"
     const val MODELS = "models"
     const val MEMORY = "memory"
+    const val SKILLS = "skills"
     const val PERMISSIONS = "permissions"
     const val HISTORY = "history"
     fun task(id: Long) = "task/$id"
@@ -85,6 +88,7 @@ private val destinations = listOf(
     Dest(Routes.FILES, "Files", Icons.Outlined.Folder),
     Dest(Routes.MODELS, "Models", Icons.Outlined.Psychology),
     Dest(Routes.MEMORY, "Memory", Icons.Outlined.Memory),
+    Dest(Routes.SKILLS, "Skills", Icons.Outlined.AutoAwesome),
     Dest(Routes.PERMISSIONS, "Permissions", Icons.Outlined.Shield),
     Dest(Routes.HISTORY, "History", Icons.Outlined.History),
     Dest(Routes.PERFORMANCE, "Performance", Icons.Outlined.Speed),
@@ -141,6 +145,7 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
                 composable(Routes.FILES) { FilesScreen() }
                 composable(Routes.MODELS) { ModelsScreen() }
                 composable(Routes.MEMORY) { MemoryScreen() }
+                composable(Routes.SKILLS) { SkillsScreen() }
                 composable(Routes.PERMISSIONS) { PermissionsScreen() }
                 composable(Routes.HISTORY) { HistoryScreen() }
                 composable("task/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->

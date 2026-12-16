@@ -45,6 +45,40 @@ adb push Qwen3-4B-Instruct-2507-Q4_K_M.gguf /sdcard/Android/data/app.locus/files
 
 Then open Models; it rescans the folder each time the screen opens.
 
+## LoRA adapters
+
+A LoRA adapter fine-tunes the loaded model for a style or task without replacing it. Locus can
+only *use* adapters; it cannot train them. On-device training is not supported.
+
+1. Train on a PC, for example with Unsloth or Hugging Face PEFT, on the same base model you run
+   on the phone (`Qwen/Qwen3-4B-Instruct-2507` for the default model).
+2. Convert the adapter to GGUF with llama.cpp, against that same base model:
+
+   ```sh
+   python convert_lora_to_gguf.py path/to/lora-output --base-model-id Qwen/Qwen3-4B-Instruct-2507 --outtype f16
+   ```
+
+3. Copy the `.gguf` to the phone, load the base model, then **Models > Adapters > Import LoRA
+   adapter**. Locus refuses files that are not adapters or do not match the loaded model.
+4. Turn the adapter on and set its scale (0 to 2, default 1). Enabled adapters are re-applied
+   after every model load. Changing them makes the next message re-read the system prompt once.
+
+Adapters live in `Android/data/app.locus/files/adapters/`.
+
+## Skills
+
+A skill is a Markdown file the assistant reads when a request matches it:
+
+```md
+# Weekly file report
+description: Write a Markdown report of what changed in a folder this week
+1. Call search_files with modified_after set to 7 days ago.
+2. ...
+```
+
+Add one in **Skills** (new, or import a `.md` file, max 8 KB). Only enabled skills are listed to
+the model. Skills are plain instructions: every action they lead to still needs the usual approval.
+
 ## First run
 
 1. Onboarding asks for notification permission, used only for the "agent running" and
