@@ -111,13 +111,28 @@ class AgentLoopTest {
         assertTrue(ran.isEmpty())
     }
 
-    @Test fun stopsAtStepLimit() = runBlocking {
+    @Test fun nearStepLimitItIsToldToAnswerThenStopped() = runBlocking {
         val outs = Array(10) { call("read", "$it") }
-        val events = ArrayList<AgentEvent>()
-        val msg = loop(Script(*outs), cfg = AgentConfig(maxSteps = 3), events = events).run("S", mutableListOf(ChatMsg("user", "q")))
-        assertTrue(msg.contains("3 steps"))
-        assertEquals(3, ran.size)
-        assertTrue(events.last() is AgentEvent.Failed)
+        val h = mutableListOf(ChatMsg("user", "q"))
+        val msg = loop(Script(*outs), cfg = AgentConfig(maxSteps = 3)).run("S", h)
+        assertEquals(2, ran.size)
+        assertTrue(h.any { it.content.contains("Do not call any more tools") })
+        assertEquals("ok-read", msg)
+    }
+
+    @Test fun cyclingWithoutNewInformationIsCutShort() = runBlocking {
+        // Seen on device: list -> remember -> recall -> list ... with the same results, never answering.
+        val same = fake("same", Risk.READ, result = "No folders are authorized.")
+        val msg = loop(Script(*Array(12) { call("same", "$it") }), cfg = AgentConfig(maxSteps = 12), tools = listOf(same))
+            .run("S", mutableListOf(ChatMsg("user", "what folders?")))
+        assertTrue(ran.size <= 4)
+        assertEquals("No folders are authorized.", msg)
+    }
+
+    @Test fun malformedCallIsStoredCanonically() = runBlocking {
+        val h = mutableListOf(ChatMsg("user", "q"))
+        loop(Script("{\"name\": \"read\", \"arguments\": {}}\n</tool_call>", "done")).run("S", h)
+        assertEquals("<tool_call>\n{\"name\":\"read\",\"arguments\":{}}\n</tool_call>", h[1].content)
     }
 
     @Test fun repeatedIdenticalCallIsBlocked() = runBlocking {
