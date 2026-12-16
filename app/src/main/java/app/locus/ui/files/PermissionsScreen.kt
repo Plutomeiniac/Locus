@@ -173,6 +173,7 @@ fun PermissionsScreen() {
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { app.fs.grantFolder(dir) } }.onFailure { snack.showSnackbar(it.userMessage()) }
                 tick++
+                app.runner.warmUp()   // folder list is in the system prompt
             }
         },
         onDismiss = { browsing = false },
@@ -186,7 +187,7 @@ fun PermissionsScreen() {
             danger = true,
             onConfirm = {
                 revoking = null
-                scope.launch { withContext(Dispatchers.IO) { app.fs.revoke(r.treeUri) }; tick++ }
+                scope.launch { withContext(Dispatchers.IO) { app.fs.revoke(r.treeUri) }; tick++; app.runner.warmUp() }
             },
             onDismiss = { revoking = null },
         )

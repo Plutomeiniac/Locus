@@ -29,6 +29,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,7 +89,11 @@ class AgentRunner(
         scope.launch { db.tasks().failOrphans() }
         // Pre-process the system prompt + tool list as soon as a model is ready, so the first message only pays
         // for its own tokens (the prompt prefix is reused from the KV cache). ~1.7k tokens = 25-70 s on a phone CPU.
-        scope.launch { engine.state.collect { if (it is EngineState.Ready) warmUp() } }
+        // Settings (internet tools, skills toggles...) change the tool list, so re-warm on those too.
+        scope.launch {
+            combine(engine.state, settings.flow) { st, cfg -> (st is EngineState.Ready) to cfg }
+                .distinctUntilChanged().collect { (ready, _) -> if (ready) warmUp() }
+        }
     }
 
     private suspend fun systemFor(s: AppSettings): String {

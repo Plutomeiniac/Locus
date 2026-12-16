@@ -234,6 +234,7 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
                     }
                     val p = r.split(' ')
                     _stats.value = GenStats(p[0].toInt(), p[1].toInt(), p[2].toInt(), p[3].toLong(), p[4].toLong(), p[5])
+                    Log.i(TAG, "gen ${_stats.value}")
                     if (p[5] == "stopped" && pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL)
                         throw EngineException("Stopped: the phone is too hot. Let it cool down and try again.")
                     out.toString()
