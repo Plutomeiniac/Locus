@@ -57,7 +57,9 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "llama-engine") }.asCoroutineDispatcher()
     private val lock = Mutex()
     private var model = 0L
-    private var session = 0L
+    // Read from other threads by cancelNow(); writes and native free happen under sessionLock.
+    @Volatile private var session = 0L
+    private val sessionLock = Any()
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Empty)
     val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -121,7 +123,7 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
                 _state.value = EngineState.Failed("Not enough memory for a $ctx-token context. Lower the context length in Settings.")
                 throw EngineException((_state.value as EngineState.Failed).message)
             }
-            model = m; session = sess
+            model = m; synchronized(sessionLock) { session = sess }
             val lm = LoadedModel(
                 file, info["name"]?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension, info["arch"] ?: "?", info["template"] ?: "",
                 info["size"]?.toLongOrNull() ?: file.length(), info["params"]?.toLongOrNull() ?: 0, ctxTrain, ctx, threads, gpuLayers,
@@ -140,7 +142,7 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
     suspend fun unload() = lock.withLock { withContext(dispatcher) { unloadLocked(); _state.value = EngineState.Empty } }
 
     private fun unloadLocked() {
-        if (session != 0L) { LlamaNative.freeSession(session); session = 0 }
+        synchronized(sessionLock) { if (session != 0L) { val s = session; session = 0; LlamaNative.freeSession(s) } }
         if (model != 0L) { LlamaNative.freeModel(model); model = 0 }
     }
 
@@ -153,7 +155,8 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
             val job = coroutineContext[Job]
             withContext(dispatcher) {
                 val sess = session.takeIf { it != 0L } ?: throw EngineException("No model is loaded. Choose one in Models.")
-                val handle = job?.invokeOnCompletion { if (it is CancellationException) LlamaNative.cancel(sess) }
+                LlamaNative.resetAbort(sess)
+                val handle = job?.invokeOnCompletion { if (it is CancellationException) cancelNow() }
                 _busy.value = true
                 val out = StringBuilder()
                 val dec = Utf8Stream()
@@ -206,6 +209,7 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
             val sess = session.takeIf { it != 0L } ?: throw EngineException("Load a model first.")
             _busy.value = true
             try {
+                LlamaNative.resetAbort(sess)
                 val r = LlamaNative.bench(sess, pp, tg)
                 if (r.startsWith("error")) throw EngineException("Benchmark failed")
                 val (a, b) = r.split(' ').map { it.toDouble() }
@@ -214,7 +218,9 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
         }
     }
 
-    fun cancelNow() { session.takeIf { it != 0L }?.let { LlamaNative.cancel(it) } }
+    fun cancelNow() { synchronized(sessionLock) { session.takeIf { it != 0L }?.let { LlamaNative.cancel(it) } } }
+
+    override suspend fun countTokens(text: String): Int = tokenCount(text)
 
     /** Incremental UTF-8 decoder: tokens can split multi-byte characters. */
     private class Utf8Stream {

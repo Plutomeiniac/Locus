@@ -80,7 +80,7 @@ object ChatFormat {
                     // Consecutive tool results share one user turn, as in the official templates.
                     sb.append("<|im_start|>user")
                     while (i < history.size && history[i].role == "tool") {
-                        sb.append("\n<tool_response>\n").append(history[i].content).append("\n</tool_response>")
+                        sb.append("\n<tool_response>\n").append(Untrusted.neutralize(history[i].content)).append("\n</tool_response>")
                         i++
                     }
                     sb.append("<|im_end|>\n")

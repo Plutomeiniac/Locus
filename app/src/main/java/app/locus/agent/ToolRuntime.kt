@@ -51,6 +51,9 @@ class ToolContext(
 
     fun path(s: String): AgentPath = AgentPath.parse(s).getOrElse { throw FsException(it.message ?: "Invalid path") }
     fun node(s: String): Node = fs.require(path(s))
+
+    /** Cancellation probe for blocking file work (copy loops) running inside a tool. */
+    suspend fun alive(): () -> Boolean { val j = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]; return { j?.isActive != false } }
     fun dir(s: String): Node = node(s).also { if (!it.isDir) throw FsException("$s is not a folder.") }
 
     suspend fun record(kind: String, source: String, target: String, detail: String = "", undoable: Boolean = true) {
@@ -63,8 +66,11 @@ class ToolContext(
         if (n.path.segments.getOrNull(1) == TRASH) throw FsException("Item is already in the trash.")
         val trashDir = fs.ensureDirs(AgentPath.of(n.path.root, TRASH))
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val moved = fs.move(n, trashDir)
-        return fs.rename(moved, "${stamp}_${n.name}").also { record("TRASH", n.path.toString(), it.path.toString()) }
+        // A unique folder per item: no rename step that could fail and leave an unrecorded, hidden file.
+        val slot = fs.createDir(trashDir, "$stamp-${java.util.UUID.randomUUID().toString().take(8)}")
+        val moved = fs.move(n, slot, alive())
+        record("TRASH", n.path.toString(), moved.path.toString())
+        return moved
     }
 
     companion object {
@@ -80,7 +86,12 @@ object Undo {
         fun p(s: String) = AgentPath.parse(s).getOrThrow()
         val ctx = ToolContext(fs, db, null, { _, _ -> "" }, op.taskId)
         when (op.kind) {
-            "CREATE", "COPY", "REPORT" -> ctx.trash(fs.resolve(p(op.target)) ?: throw FsException("${op.target} no longer exists."))
+            "CREATE", "COPY", "REPORT" -> {
+                val n = fs.resolve(p(op.target)) ?: throw FsException("${op.target} no longer exists.")
+                if (op.kind == "CREATE" && n.isDir && fs.children(n).isNotEmpty())
+                    throw FsException("${op.target} is not empty. Undo the later changes first.")
+                ctx.trash(n)
+            }
             "MOVE" -> {
                 val n = fs.resolve(p(op.target)) ?: throw FsException("${op.target} no longer exists.")
                 val back = fs.move(n, fs.require(p(op.source).parent!!))
@@ -91,13 +102,13 @@ object Undo {
                 val n = fs.resolve(p(op.target)) ?: throw FsException("Trashed item ${op.target} is gone.")
                 val dest = fs.resolve(p(op.source).parent!!) ?: fs.ensureDirs(p(op.source).parent!!)
                 val back = fs.move(n, dest)
-                fs.rename(back, p(op.source).name)
+                if (back.name != p(op.source).name) fs.rename(back, p(op.source).name)
             }
             "OVERWRITE" -> {
                 val backup = fs.resolve(p(op.detail)) ?: throw FsException("Backup ${op.detail} is gone.")
                 fs.resolve(p(op.target))?.let { ctx.trash(it) }
                 val back = fs.move(backup, fs.require(p(op.target).parent!!))
-                fs.rename(back, p(op.target).name)
+                if (back.name != p(op.target).name) fs.rename(back, p(op.target).name)
             }
             else -> throw FsException("Unknown operation ${op.kind}.")
         }

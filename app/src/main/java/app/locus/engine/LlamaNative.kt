@@ -16,6 +16,7 @@ object LlamaNative {
     @JvmStatic external fun newSession(model: Long, nCtx: Int, nThreads: Int, nBatch: Int, flashAttn: Boolean): Long
     @JvmStatic external fun freeSession(session: Long)
     @JvmStatic external fun cancel(session: Long)
+    @JvmStatic external fun resetAbort(session: Long)
     @JvmStatic external fun tokenCount(model: Long, text: String): Int
     @JvmStatic external fun generate(
         session: Long, prompt: ByteArray, maxTokens: Int, temp: Float, topK: Int, topP: Float, minP: Float,

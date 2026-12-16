@@ -2,6 +2,7 @@ package app.locus.storage
 
 import android.content.Context
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.InputStream
@@ -35,7 +36,9 @@ class TextExtractor(context: Context) {
             Kind.PDF -> {
                 if (size > 200L * 1024 * 1024) throw FsException("$name is too large to extract (over 200 MB).")
                 open().use { input ->
-                    PDDocument.load(input).use { doc ->
+                    // Size may be unknown (-1) for shared files: cap the bytes read and keep parsing state mostly on disk.
+                    val capped = LimitedInputStream(input, 200L * 1024 * 1024)
+                    PDDocument.load(capped, MemoryUsageSetting.setupMixed(24L * 1024 * 1024)).use { doc ->
                         if (doc.isEncrypted && !doc.currentAccessPermission.canExtractContent()) throw FsException("$name is encrypted; text extraction is not permitted.")
                         val stripper = PDFTextStripper().apply { startPage = 1; endPage = minOf(doc.numberOfPages, maxPdfPages) }
                         stripper.getText(doc).take(maxChars)
@@ -46,6 +49,14 @@ class TextExtractor(context: Context) {
             Kind.ODT -> open().use { zipXmlText(it, "content.xml", maxChars) }
             Kind.UNSUPPORTED -> throw FsException("Cannot read text from $name ($mime). Supported: text, markdown, code, CSV, JSON, PDF, DOCX, ODT.")
         }
+
+    private class LimitedInputStream(private val inner: InputStream, private var left: Long) : java.io.FilterInputStream(inner) {
+        override fun read(): Int { if (left <= 0) throw FsException("File is too large to extract."); val r = inner.read(); if (r >= 0) left--; return r }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) throw FsException("File is too large to extract.")
+            val r = inner.read(b, off, minOf(len.toLong(), left).toInt()); if (r > 0) left -= r; return r
+        }
+    }
 
     companion object {
         val TEXT_EXT = setOf(

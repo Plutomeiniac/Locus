@@ -38,6 +38,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val part = File(store.dir, "$name.part")
 
         if (sha == null || size <= 0) runCatching { HfApi.fileInfo(repo, path) }.getOrNull()?.let { sha = sha ?: it.sha256; if (size <= 0) size = it.size }
+        // Integrity is mandatory: the file is parsed by native code, so unverifiable downloads are refused.
+        if (sha == null) return@withContext if (runAttemptCount < 3) Result.retry()
+            else Result.failure(workDataOf(ERROR to "Could not get the checksum from Hugging Face, so the file cannot be verified."))
         if (size > 0 && size - part.length() + 200L * 1024 * 1024 > store.freeBytes())
             return@withContext Result.failure(workDataOf(ERROR to "Not enough free storage (${size / 1_048_576} MB needed)."))
 
@@ -50,7 +53,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
         if (size > 0 && part.length() != size) { part.delete(); return@withContext Result.failure(workDataOf(ERROR to "Size mismatch; download discarded.")) }
         part.inputStream().use { if (!ModelStore.isGguf(it)) { part.delete(); return@withContext Result.failure(workDataOf(ERROR to "Downloaded file is not GGUF.")) } }
-        sha?.let { expected ->
+        sha!!.let { expected ->
             setProgress(workDataOf(PROGRESS to 1f, PHASE to "verifying"))
             val actual = sha256(part)
             if (!actual.equals(expected, true)) { part.delete(); return@withContext Result.failure(workDataOf(ERROR to "Checksum mismatch; download discarded.")) }
@@ -84,7 +87,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             break
         }
         val append = conn.responseCode == 206
-        if (!append) part.delete()
+        if (append) {
+            // The server must resume exactly where our partial file ends, otherwise start over.
+            val start = conn.getHeaderField("Content-Range")?.removePrefix("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull()
+            if (start != part.length()) { conn.disconnect(); part.delete(); throw IOException("Resume offset mismatch; restarting download") }
+        } else part.delete()
         conn.inputStream.use { input ->
             FileOutputStream(part, append).use { out ->
                 val buf = ByteArray(1 shl 20)

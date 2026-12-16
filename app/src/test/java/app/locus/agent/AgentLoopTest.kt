@@ -10,7 +10,7 @@ import app.locus.data.MemoryDao
 import app.locus.data.OpsDao
 import app.locus.data.TaskDao
 import app.locus.storage.SafFs
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +24,7 @@ class AgentLoopTest {
         override fun ops(): OpsDao = error("unused")
         override fun tasks(): TaskDao = error("unused")
         override fun createOpenHelper(config: DatabaseConfiguration): SupportSQLiteOpenHelper = error("unused")
-        override fun createInvalidationTracker(): InvalidationTracker = error("unused")
+        override fun createInvalidationTracker(): InvalidationTracker = InvalidationTracker(this)
         override fun clearAllTables() = Unit
     }
 
@@ -54,13 +54,13 @@ class AgentLoopTest {
 
     private fun call(name: String, x: String = "1") = "<tool_call>{\"name\":\"$name\",\"arguments\":{\"x\":\"$x\"}}</tool_call>"
 
-    @Test fun plainAnswer() = runTest {
+    @Test fun plainAnswer() = runBlocking {
         val h = mutableListOf(ChatMsg("user", "hi"))
         assertEquals("Hello!", loop(Script("Hello!")).run("S", h))
         assertEquals(2, h.size)
     }
 
-    @Test fun readToolRunsWithoutApprovalAndResultIsFedBack() = runTest {
+    @Test fun readToolRunsWithoutApprovalAndResultIsFedBack() = runBlocking {
         val gen = Script(call("read"), "Found it.")
         val asked = ArrayList<ApprovalRequest>()
         val h = mutableListOf(ChatMsg("user", "q"))
@@ -70,7 +70,7 @@ class AgentLoopTest {
         assertTrue(gen.prompts[1].contains("<tool_response>\nok-read\n</tool_response>"))
     }
 
-    @Test fun destructiveDeniedDoesNotRun() = runTest {
+    @Test fun destructiveDeniedDoesNotRun() = runBlocking {
         val h = mutableListOf(ChatMsg("user", "delete"))
         val asked = ArrayList<ApprovalRequest>()
         loop(Script(call("wipe"), "Okay, I did not delete."), approve = false, asked = asked).run("S", h)
@@ -80,12 +80,12 @@ class AgentLoopTest {
         assertTrue(h.any { it.role == "tool" && it.content.contains("declined") })
     }
 
-    @Test fun destructiveApprovedRuns() = runTest {
+    @Test fun destructiveApprovedRuns() = runBlocking {
         loop(Script(call("wipe"), "Deleted.")).run("S", mutableListOf(ChatMsg("user", "delete")))
         assertEquals(listOf("wipe"), ran)
     }
 
-    @Test fun createIsAutomaticUntilDocumentsWereRead() = runTest {
+    @Test fun createIsAutomaticUntilDocumentsWereRead() = runBlocking {
         val asked = ArrayList<ApprovalRequest>()
         loop(Script(call("make", "a"), call("read"), call("make", "b"), "done"), asked = asked).run("S", mutableListOf(ChatMsg("user", "q")))
         assertEquals(listOf("make", "read", "make"), ran)
@@ -93,7 +93,7 @@ class AgentLoopTest {
         assertTrue(asked[0].tainted)
     }
 
-    @Test fun unknownToolAndBadArgsAreReportedToModel() = runTest {
+    @Test fun unknownToolAndBadArgsAreReportedToModel() = runBlocking {
         val h = mutableListOf(ChatMsg("user", "q"))
         loop(Script("<tool_call>{\"name\":\"rm_rf\",\"arguments\":{}}</tool_call>", "<tool_call>{\"name\":\"read\",\"arguments\":{\"evil\":1}}</tool_call>", "sorry"))
             .run("S", h)
@@ -103,7 +103,7 @@ class AgentLoopTest {
         assertTrue(ran.isEmpty())
     }
 
-    @Test fun stopsAtStepLimit() = runTest {
+    @Test fun stopsAtStepLimit() = runBlocking {
         val outs = Array(10) { call("read", "$it") }
         val events = ArrayList<AgentEvent>()
         val msg = loop(Script(*outs), cfg = AgentConfig(maxSteps = 3), events = events).run("S", mutableListOf(ChatMsg("user", "q")))
@@ -112,20 +112,20 @@ class AgentLoopTest {
         assertTrue(events.last() is AgentEvent.Failed)
     }
 
-    @Test fun repeatedIdenticalCallIsBlocked() = runTest {
+    @Test fun repeatedIdenticalCallIsBlocked() = runBlocking {
         val h = mutableListOf(ChatMsg("user", "q"))
         loop(Script(call("read"), call("read"), "fine")).run("S", h)
         assertEquals(1, ran.size)
         assertTrue(h.filter { it.role == "tool" }[1].content.contains("exact call"))
     }
 
-    @Test fun threeFailedStepsAbort() = runTest {
+    @Test fun threeFailedStepsAbort() = runBlocking {
         val bad = "<tool_call>{\"name\":\"nope\",\"arguments\":{}}</tool_call>"
         val msg = loop(Script(bad, bad.replace("nope", "nope2"), bad.replace("nope", "nope3"), "never")).run("S", mutableListOf(ChatMsg("user", "q")))
         assertTrue(msg.contains("three steps"))
     }
 
-    @Test fun tooManyCallsPerStepAreCapped() = runTest {
+    @Test fun tooManyCallsPerStepAreCapped() = runBlocking {
         val many = (1..6).joinToString("") { call("make", "$it") }
         loop(Script(many, "ok"), cfg = AgentConfig(maxCallsPerStep = 4)).run("S", mutableListOf(ChatMsg("user", "q")))
         assertEquals(4, ran.size)

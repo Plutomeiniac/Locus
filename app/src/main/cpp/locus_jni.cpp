@@ -69,14 +69,27 @@ std::string best_cpu_variant(const std::string &dir) {
 
 bool abort_cb(void *data) { return static_cast<Session *>(data)->abort.load(); }
 
-void batch_fill(llama_batch_ext *b, const llama_token *toks, int n, llama_pos pos0, bool logits_last) {
+// Returns false if the batch rejected a token (full or invalid); callers must not treat those tokens as cached.
+bool batch_fill(llama_batch_ext *b, const llama_token *toks, int n, llama_pos pos0, bool logits_last) {
     llama_batch_ext_clear(b);
     for (int i = 0; i < n; ++i) {
         int idx = llama_batch_ext_add_token(b, 0, toks[i]);
+        if (idx < 0) return false;
         llama_pos pos = pos0 + i;
         llama_batch_ext_set_pos(b, idx, &pos);
     }
     if (logits_last && n > 0) llama_batch_ext_set_output_logits(b, n - 1, true);
+    return true;
+}
+
+// Token -> UTF-8 bytes; grows the buffer for long pieces instead of dropping them.
+std::string piece_of(const llama_vocab *vocab, llama_token t) {
+    char buf[256];
+    int n = llama_token_to_piece(vocab, t, buf, sizeof(buf), 0, true);
+    if (n >= 0) return std::string(buf, n);
+    std::string big(-n, '\0');
+    n = llama_token_to_piece(vocab, t, &big[0], (int32_t) big.size(), 0, true);
+    return n >= 0 ? big.substr(0, n) : std::string();
 }
 
 std::vector<llama_token> tokenize(const llama_vocab *vocab, const std::string &text, bool add_special) {
@@ -206,6 +219,7 @@ Java_app_locus_engine_LlamaNative_newSession(JNIEnv *, jclass, jlong hm, jint n_
     s->ctx = llama_init_from_model(m, cp);
     if (!s->ctx) { delete s; return 0; }
     s->batch = llama_batch_ext_init(s->ctx);
+    s->n_batch = (int) llama_n_batch(s->ctx);  // the context may clamp the requested batch size
     return reinterpret_cast<jlong>(s);
 }
 
@@ -216,6 +230,12 @@ Java_app_locus_engine_LlamaNative_freeSession(JNIEnv *, jclass, jlong h) {
     if (s->batch) llama_batch_ext_free(s->batch);
     if (s->ctx) llama_free(s->ctx);
     delete s;
+}
+
+// Clears the abort flag. Called before a cancellation handler is registered, so an early cancel is never lost.
+JNIEXPORT void JNICALL
+Java_app_locus_engine_LlamaNative_resetAbort(JNIEnv *, jclass, jlong h) {
+    if (h) reinterpret_cast<Session *>(h)->abort.store(false);
 }
 
 JNIEXPORT void JNICALL
@@ -238,7 +258,6 @@ Java_app_locus_engine_LlamaNative_generate(JNIEnv *env, jclass, jlong h, jbyteAr
                                            jfloat temp, jint top_k, jfloat top_p, jfloat min_p, jfloat repeat_penalty,
                                            jint seed, jobject sink) {
     auto *s = reinterpret_cast<Session *>(h);
-    s->abort.store(false);
     const llama_vocab *vocab = llama_model_get_vocab(s->model);
 
     jsize plen = env->GetArrayLength(jprompt);
@@ -270,8 +289,8 @@ Java_app_locus_engine_LlamaNative_generate(JNIEnv *env, jclass, jlong h, jbyteAr
     const int64_t t0 = ggml_time_us();
     for (size_t i = common; i < toks.size(); i += s->n_batch) {
         int n = (int) std::min<size_t>(s->n_batch, toks.size() - i);
-        batch_fill(s->batch, toks.data() + i, n, (llama_pos) i, i + n == toks.size());
-        int rc = llama_process(s->ctx, LLAMA_PROCESS_TYPE_DECODE, s->batch);
+        int rc = batch_fill(s->batch, toks.data() + i, n, (llama_pos) i, i + n == toks.size())
+                 ? llama_process(s->ctx, LLAMA_PROCESS_TYPE_DECODE, s->batch) : -100;
         if (rc != 0) {
             llama_memory_clear(mem, true);
             s->cached.clear();
@@ -296,24 +315,24 @@ Java_app_locus_engine_LlamaNative_generate(JNIEnv *env, jclass, jlong h, jbyteAr
 
     std::string stop = "length";
     int generated = 0;
-    char piece[256];
     while (generated < max_tokens) {
         if (s->abort.load()) { stop = "cancelled"; break; }
         if ((int) s->cached.size() >= n_ctx - 1) { stop = "context_full"; break; }
         llama_token t = llama_sampler_sample(smpl, s->ctx, -1);
         if (llama_vocab_is_eog(vocab, t)) { stop = "eog"; break; }
-        int n = llama_token_to_piece(vocab, t, piece, sizeof(piece), 0, true);
-        if (n > 0) {
+        std::string piece = piece_of(vocab, t);
+        if (!piece.empty()) {
+            jsize n = (jsize) piece.size();
             jbyteArray arr = env->NewByteArray(n);
-            env->SetByteArrayRegion(arr, 0, n, reinterpret_cast<jbyte *>(piece));
+            env->SetByteArrayRegion(arr, 0, n, reinterpret_cast<const jbyte *>(piece.data()));
             jboolean cont = env->CallBooleanMethod(sink, onBytes, arr);
             env->DeleteLocalRef(arr);
             if (env->ExceptionCheck()) { env->ExceptionClear(); stop = "cancelled"; break; }
             if (!cont) { stop = "stopped"; break; }
         }
         generated++;
-        batch_fill(s->batch, &t, 1, (llama_pos) s->cached.size(), true);
-        int rc = llama_process(s->ctx, LLAMA_PROCESS_TYPE_DECODE, s->batch);
+        int rc = batch_fill(s->batch, &t, 1, (llama_pos) s->cached.size(), true)
+                 ? llama_process(s->ctx, LLAMA_PROCESS_TYPE_DECODE, s->batch) : -100;
         if (rc != 0) {
             llama_memory_clear(mem, true);
             s->cached.clear();

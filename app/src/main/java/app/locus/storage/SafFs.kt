@@ -141,39 +141,70 @@ class SafFs(private val context: Context) {
         return nodeFor(parent, uri)
     }
 
+    /** True if [inner] is [outer] or lies inside it, also across overlapping granted roots. */
+    fun contains(outer: Node, inner: Node): Boolean {
+        if (outer.docId == inner.docId && outer.uri.authority == inner.uri.authority) return true
+        if (inner.path.toString().startsWith(outer.path.toString() + "/")) return true
+        return outer.isDir && runCatching { DocumentsContract.isChildDocument(cr, outer.uri, inner.uri) }.getOrDefault(false)
+    }
+
+    /** Number of entries the provider reports, including names this app cannot address. */
+    private fun rawChildCount(dir: Node): Int =
+        cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(dir.treeUri, dir.docId), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count } ?: -1
+
     /** Move within the same tree; falls back to copy + delete when the provider does not support move. */
-    fun move(node: Node, destDir: Node): Node {
-        if (node.path.root != destDir.path.root && node.treeUri != destDir.treeUri) return copyThenDelete(node, destDir)
-        if (destDir.path.toString().startsWith(node.path.toString() + "/")) throw FsException("Cannot move a folder into itself.")
+    fun move(node: Node, destDir: Node, isActive: () -> Boolean = { true }): Node {
+        if (contains(node, destDir)) throw FsException("Cannot move a folder into itself.")
+        if (node.path.root != destDir.path.root && node.treeUri != destDir.treeUri) return copyThenDelete(node, destDir, isActive)
         if (children(destDir).any { it.name.equals(node.name, ignoreCase = true) }) throw FsException("${destDir.path.child(node.name)} already exists.")
         val parent = resolve(node.path.parent ?: throw FsException("Cannot move a root folder.")) ?: throw FsException("Parent missing")
         if (node.canMove) {
             val moved = runCatching { DocumentsContract.moveDocument(cr, node.uri, docUri(parent), docUri(destDir)) }.getOrNull()
             if (moved != null) return nodeFor(destDir, moved)
         }
-        return copyThenDelete(node, destDir)
+        return copyThenDelete(node, destDir, isActive)
     }
 
-    private fun copyThenDelete(node: Node, destDir: Node): Node {
-        val copy = copy(node, destDir, node.name)
+    private fun copyThenDelete(node: Node, destDir: Node, isActive: () -> Boolean): Node {
+        val copy = copy(node, destDir, node.name, isActive)
         // Delete the source only after the copy is verified to have the same size.
         if (!copy.isDir && copy.size >= 0 && node.size >= 0 && copy.size != node.size) throw FsException("Copy verification failed for ${node.path}; source kept.")
         deletePermanently(node)
         return copy
     }
 
-    fun copy(node: Node, destDir: Node, name: String): Node {
+    fun copy(node: Node, destDir: Node, name: String, isActive: () -> Boolean = { true }): Node {
+        if (contains(node, destDir)) throw FsException("Cannot copy a folder into itself.")
+        return copyRec(node, destDir, name, isActive, 0)
+    }
+
+    private fun copyRec(node: Node, destDir: Node, name: String, isActive: () -> Boolean, depth: Int): Node {
+        if (!isActive()) throw FsException("Cancelled.")
         if (node.isDir) {
+            if (depth > 32) throw FsException("Folder nesting too deep to copy safely.")
+            // Snapshot children first, and refuse if some entries cannot be addressed (they would be silently lost).
+            val kids = children(node)
+            if (rawChildCount(node).let { it >= 0 && it != kids.size })
+                throw FsException("${node.path} contains items with names this app cannot handle; not copied.")
             val d = createDir(destDir, name)
-            children(node).forEach { copy(it, d, it.name) }
+            kids.forEach { copyRec(it, d, it.name, isActive, depth + 1) }
             return d
         }
         val out = createFile(destDir, name, node.mime.takeIf { it.isNotBlank() })
         try {
-            open(node).use { i -> openWrite(out).use { o -> i.copyTo(o, 256 * 1024) } }
+            open(node).use { i ->
+                openWrite(out).use { o ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        if (!isActive()) throw FsException("Cancelled.")
+                        val r = i.read(buf); if (r < 0) break
+                        o.write(buf, 0, r)
+                    }
+                }
+            }
         } catch (e: Exception) {
             runCatching { DocumentsContract.deleteDocument(cr, out.uri) }
-            throw FsException("Copy failed: ${e.message}")
+            throw if (e is FsException) e else FsException("Copy failed: ${e.message}")
         }
         return resolve(out.path) ?: out
     }
