@@ -1,6 +1,21 @@
 package app.locus.ui.files
 
-import android.provider.DocumentsContract
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.SdStorage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.locus.storage.SafFs
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -67,6 +82,10 @@ fun PermissionsScreen() {
     var tick by remember { mutableIntStateOf(0) }
     var revoking by remember { mutableStateOf<Root?>(null) }
 
+    val ctx = LocalContext.current
+    var allFiles by remember { mutableStateOf(SafFs.allFilesAccess()) }
+    var browsing by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allFiles = SafFs.allFilesAccess(); tick++ }
     LaunchedEffect(tick) { roots = withContext(Dispatchers.IO) { app.fs.roots() } }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -81,8 +100,24 @@ fun PermissionsScreen() {
         ScreenScaffold("Permissions") { pad ->
             LazyColumn(Modifier.padding(pad).fillMaxSize()) {
                 item {
-                    SectionHeader("Authorized folders", trailing = { TextButton(onClick = { pick.launch(null) }) { Text("Add folder") } })
+                    SectionHeader("Authorized folders", trailing = {
+                        TextButton(onClick = { if (allFiles) browsing = true else pick.launch(null) }) { Text("Add folder") }
+                    })
                     Note("Locus can only see the folders you add here. Access stays in place across restarts and app updates until you remove it.")
+                }
+                if (Build.VERSION.SDK_INT >= 30) item {
+                    ListRow(
+                        "All files access",
+                        subtitle = if (allFiles) "On. Add folders with Locus's own folder browser. The assistant still only sees folders listed here."
+                        else "Off. Turn on if the system folder picker does not work on this phone, or to add folders like Download.",
+                        icon = Icons.Outlined.SdStorage, iconTint = if (allFiles) C.accent else C.textMuted,
+                        onClick = {
+                            val i = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
+                            runCatching { ctx.startActivity(i) }.onFailure { ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        },
+                        trailing = { Text(if (allFiles) "On" else "Turn on", color = if (allFiles) C.accent else C.textMuted, style = MaterialTheme.typography.labelLarge) },
+                    )
+                    if (allFiles) TextButton(onClick = { pick.launch(null) }, modifier = Modifier.padding(start = 44.dp)) { Text("Use the system picker instead") }
                 }
                 if (roots.isEmpty()) item {
                     ListRow("No folders yet", subtitle = "Add a folder such as Documents or Download.", icon = Icons.Outlined.FolderOff)
@@ -94,7 +129,7 @@ fun PermissionsScreen() {
                         Column(Modifier.weight(1f)) {
                             Text(r.label, style = MaterialTheme.typography.bodyLarge)
                             Text(if (r.writable) "Read and write" else "Read only", style = MaterialTheme.typography.bodySmall, color = C.textMuted)
-                            Text(DocumentsContract.getTreeDocumentId(r.treeUri), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+                            Text(app.fs.describe(r), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
                                 color = C.textFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { revoking = r }) { Icon(Icons.Outlined.Close, "Remove access to ${r.label}", tint = C.textMuted) }
@@ -132,6 +167,17 @@ fun PermissionsScreen() {
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
     }
 
+    if (browsing) FolderBrowser(
+        onPick = { dir ->
+            browsing = false
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { app.fs.grantFolder(dir) } }.onFailure { snack.showSnackbar(it.userMessage()) }
+                tick++
+            }
+        },
+        onDismiss = { browsing = false },
+    )
+
     revoking?.let { r ->
         ConfirmDialog(
             title = "Remove access to ${r.label}?",
@@ -159,4 +205,45 @@ private fun Rule(icon: ImageVector, text: String) {
         Spacer(Modifier.width(16.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
+}
+
+/** Minimal folder chooser over shared storage, used with All files access instead of the system picker. */
+@Composable
+private fun FolderBrowser(onPick: (File) -> Unit, onDismiss: () -> Unit) {
+    val top = remember { SafFs.storageRoot() }
+    var dir by remember { mutableStateOf(top) }
+    var reload by remember { mutableIntStateOf(0) }
+    var dirs by remember { mutableStateOf<List<File>>(emptyList()) }
+    var naming by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(dir, reload) {
+        dirs = withContext(Dispatchers.IO) {
+            dir.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && !(dir == top && it.name == "Android") }.sortedBy { it.name.lowercase() }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.surfaceHigh,
+        title = { Text(if (dir == top) "Internal storage" else dir.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                Text(dir.path, style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = C.textFaint, maxLines = 2)
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (dir != top) item {
+                        ListRow("Up", icon = Icons.Outlined.ArrowUpward, onClick = { dir.parentFile?.let { dir = it } })
+                    }
+                    items(dirs, key = { it.path }) { d -> ListRow(d.name, icon = Icons.Outlined.Folder, iconTint = C.accent, onClick = { dir = d }) }
+                    item { ListRow("New folder here", icon = Icons.Outlined.CreateNewFolder, onClick = { naming = "" }) }
+                }
+                naming?.let { n ->
+                    OutlinedTextField(n, { naming = it }, label = { Text("Folder name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = {
+                        val name = n.trim()
+                        if (app.locus.storage.AgentPath.validName(name).isSuccess && File(dir, name).mkdir()) { naming = null; reload++ }
+                    }) { Text("Create") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(dir) }) { Text("Use this folder") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

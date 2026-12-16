@@ -4,9 +4,14 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -23,7 +28,8 @@ data class Node(
     val flags: Int,
 ) {
     val isDir get() = mime == Document.MIME_TYPE_DIR
-    val uri: Uri get() = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    val isFile get() = treeUri.scheme == "file"
+    val uri: Uri get() = if (isFile) Uri.fromFile(File(docId)) else DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
     val canRename get() = flags and Document.FLAG_SUPPORTS_RENAME != 0
     val canDelete get() = flags and Document.FLAG_SUPPORTS_DELETE != 0
     val canMove get() = flags and Document.FLAG_SUPPORTS_MOVE != 0
@@ -32,19 +38,25 @@ data class Node(
 open class FsException(message: String) : Exception(message)
 
 /**
- * File access restricted to folder trees the user granted through the system picker (Storage Access Framework).
- * Every agent path is resolved by walking from a granted root, so nothing outside those trees is reachable.
+ * File access restricted to folders the user authorized: either trees granted through the system picker (Storage
+ * Access Framework), or, with Android's "All files access", folders chosen in Locus's own folder browser (plain files,
+ * `file://` roots). Every agent path is resolved by walking from an authorized root, so nothing outside is reachable.
  */
 class SafFs(private val context: Context) {
     private val cr: ContentResolver get() = context.contentResolver
 
+    private val prefs get() = context.getSharedPreferences("locus_fs", Context.MODE_PRIVATE)
+    private fun fileRootPaths(): List<String> = prefs.getString("file_roots", "").orEmpty().split('\n').filter { it.isNotBlank() }
+
     fun roots(): List<Root> {
         val perms = cr.persistedUriPermissions.filter { it.isReadPermission && DocumentsContract.isTreeUri(it.uri) }
+        val all = perms.sortedBy { it.persistedTime }.map { it.uri to it.isWritePermission } +
+            (if (allFilesAccess()) fileRootPaths().map { Uri.fromFile(File(it)) to true } else emptyList())
         val used = HashMap<String, Int>()
-        return perms.sortedBy { it.persistedTime }.map { p ->
-            val base = labelFor(p.uri)
+        return all.map { (uri, w) ->
+            val base = labelFor(uri)
             val n = used.merge(base, 1, Int::plus)!!
-            Root(if (n == 1) base else "$base ($n)", p.uri, p.isWritePermission)
+            Root(if (n == 1) base else "$base ($n)", uri, w)
         }
     }
 
@@ -52,11 +64,33 @@ class SafFs(private val context: Context) {
         cr.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }
 
+    /** Authorizes a folder for the agent when "All files access" is on. Only folders on shared storage are accepted. */
+    fun grantFolder(dir: File) {
+        if (!allFilesAccess()) throw FsException("Turn on All files access first.")
+        val c = dir.canonicalFile
+        if (!c.isDirectory) throw FsException("${c.path} is not a folder.")
+        if (!isInside(c, storageRoot())) throw FsException("Only folders on the phone's shared storage can be added.")
+        val list = fileRootPaths()
+        if (c.path !in list) prefs.edit().putString("file_roots", (list + c.path).joinToString("\n")).apply()
+    }
+
     fun revoke(treeUri: Uri) {
+        if (treeUri.scheme == "file") {
+            val p = File(treeUri.path ?: return).path
+            prefs.edit().putString("file_roots", fileRootPaths().filter { it != p }.joinToString("\n")).apply()
+            return
+        }
         runCatching { cr.releasePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
     }
 
+    /** Human-readable location of a root, for the Permissions screen. */
+    fun describe(r: Root): String = if (r.treeUri.scheme == "file") r.treeUri.path.orEmpty() else DocumentsContract.getTreeDocumentId(r.treeUri)
+
     private fun labelFor(tree: Uri): String {
+        if (tree.scheme == "file") {
+            val f = File(tree.path.orEmpty())
+            return if (f == storageRoot()) "Internal storage" else AgentPath.validName(f.name).getOrNull() ?: "Folder"
+        }
         val id = DocumentsContract.getTreeDocumentId(tree)
         val tail = id.substringAfter(':', id).trimEnd('/').substringAfterLast('/')
         return AgentPath.validName(tail).getOrNull() ?: AgentPath.validName(id.substringBefore(':')).getOrNull() ?: "Folder"
@@ -66,6 +100,11 @@ class SafFs(private val context: Context) {
         ?: throw FsException("'/$label' is not an authorized folder. Authorized: ${roots().joinToString { "/" + it.label }.ifEmpty { "none" }}")
 
     fun rootNode(r: Root): Node {
+        if (r.treeUri.scheme == "file") {
+            val f = File(r.treeUri.path.orEmpty())
+            if (!allFilesAccess() || !f.isDirectory) throw FsException("Folder /${r.label} is no longer accessible. Check All files access in Permissions.")
+            return fileNode(r.treeUri, f, AgentPath.of(r.label)).copy(name = r.label)
+        }
         val docId = DocumentsContract.getTreeDocumentId(r.treeUri)
         return query(r.treeUri, DocumentsContract.buildDocumentUriUsingTree(r.treeUri, docId), AgentPath.of(r.label)).firstOrNull()
             ?.copy(name = r.label)
@@ -86,6 +125,15 @@ class SafFs(private val context: Context) {
 
     fun children(dir: Node): List<Node> {
         if (!dir.isDir) throw FsException("${dir.path} is not a folder.")
+        if (dir.isFile) {
+            val root = File(dir.treeUri.path.orEmpty())
+            return File(dir.docId).listFiles().orEmpty().sortedBy { it.name.lowercase() }.mapNotNull { f ->
+                // Symlinks that point outside the authorized folder are not followed.
+                if (!isInside(f.canonicalFile, root)) return@mapNotNull null
+                val path = runCatching { dir.path.child(f.name) }.getOrNull() ?: return@mapNotNull null
+                fileNode(dir.treeUri, f, path)
+            }
+        }
         return query(dir.treeUri, DocumentsContract.buildChildDocumentsUriUsingTree(dir.treeUri, dir.docId), dir.path, isChildren = true)
     }
 
@@ -104,14 +152,19 @@ class SafFs(private val context: Context) {
         rec(start, 1)
     }
 
-    fun open(node: Node): InputStream = cr.openInputStream(node.uri) ?: throw FsException("Cannot open ${node.path}")
+    fun open(node: Node): InputStream = if (node.isFile) FileInputStream(File(node.docId)) else cr.openInputStream(node.uri) ?: throw FsException("Cannot open ${node.path}")
 
-    fun openWrite(node: Node, truncate: Boolean = true): OutputStream =
+    fun openWrite(node: Node, truncate: Boolean = true): OutputStream = if (node.isFile) FileOutputStream(File(node.docId), !truncate) else
         cr.openOutputStream(node.uri, if (truncate) "wt" else "wa") ?: throw FsException("Cannot write ${node.path}")
 
     fun createFile(dir: Node, name: String, mime: String? = null): Node {
         val clean = AgentPath.validName(name).getOrElse { throw FsException(it.message!!) }
         if (children(dir).any { it.name.equals(clean, ignoreCase = true) }) throw FsException("${dir.path.child(clean)} already exists.")
+        if (dir.isFile) {
+            val f = File(dir.docId, clean)
+            if (!f.createNewFile()) throw FsException("Could not create $clean in ${dir.path}")
+            return fileNode(dir.treeUri, f, dir.path.child(clean))
+        }
         val m = mime ?: mimeFor(clean)
         // Some providers append their own extension when the mime is known; pass the base name in that case.
         val uri = DocumentsContract.createDocument(cr, docUri(dir), m, clean) ?: throw FsException("Could not create $clean in ${dir.path}")
@@ -122,6 +175,11 @@ class SafFs(private val context: Context) {
         val clean = AgentPath.validName(name).getOrElse { throw FsException(it.message!!) }
         children(dir).firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let {
             if (it.isDir) return it else throw FsException("A file named $clean already exists in ${dir.path}.")
+        }
+        if (dir.isFile) {
+            val f = File(dir.docId, clean)
+            if (!f.mkdir()) throw FsException("Could not create folder $clean")
+            return fileNode(dir.treeUri, f, dir.path.child(clean))
         }
         val uri = DocumentsContract.createDocument(cr, docUri(dir), Document.MIME_TYPE_DIR, clean) ?: throw FsException("Could not create folder $clean")
         return nodeFor(dir, uri)
@@ -137,6 +195,11 @@ class SafFs(private val context: Context) {
         val clean = AgentPath.validName(newName).getOrElse { throw FsException(it.message!!) }
         val parent = resolve(node.path.parent ?: throw FsException("Cannot rename a root folder.")) ?: throw FsException("Parent missing")
         if (children(parent).any { it.name.equals(clean, ignoreCase = true) && it.docId != node.docId }) throw FsException("${parent.path.child(clean)} already exists.")
+        if (node.isFile) {
+            val to = File(File(node.docId).parentFile, clean)
+            if (!File(node.docId).renameTo(to)) throw FsException("Could not rename ${node.path}")
+            return fileNode(node.treeUri, to, parent.path.child(clean))
+        }
         val uri = DocumentsContract.renameDocument(cr, node.uri, clean) ?: node.uri
         return nodeFor(parent, uri)
     }
@@ -145,11 +208,12 @@ class SafFs(private val context: Context) {
     fun contains(outer: Node, inner: Node): Boolean {
         if (outer.docId == inner.docId && outer.uri.authority == inner.uri.authority) return true
         if (inner.path.toString().startsWith(outer.path.toString() + "/")) return true
+        if (outer.isFile || inner.isFile) return outer.isFile && inner.isFile && isInside(File(inner.docId).canonicalFile, File(outer.docId).canonicalFile)
         return outer.isDir && runCatching { DocumentsContract.isChildDocument(cr, outer.uri, inner.uri) }.getOrDefault(false)
     }
 
     /** Number of entries the provider reports, including names this app cannot address. */
-    private fun rawChildCount(dir: Node): Int =
+    private fun rawChildCount(dir: Node): Int = if (dir.isFile) File(dir.docId).list()?.size ?: -1 else
         cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(dir.treeUri, dir.docId), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count } ?: -1
 
     /** Move within the same tree; falls back to copy + delete when the provider does not support move. */
@@ -158,7 +222,11 @@ class SafFs(private val context: Context) {
         if (node.path.root != destDir.path.root && node.treeUri != destDir.treeUri) return copyThenDelete(node, destDir, isActive)
         if (children(destDir).any { it.name.equals(node.name, ignoreCase = true) }) throw FsException("${destDir.path.child(node.name)} already exists.")
         val parent = resolve(node.path.parent ?: throw FsException("Cannot move a root folder.")) ?: throw FsException("Parent missing")
-        if (node.canMove) {
+        if (node.isFile && destDir.isFile) {
+            val to = File(destDir.docId, node.name)
+            if (File(node.docId).renameTo(to)) return fileNode(destDir.treeUri, to, destDir.path.child(node.name))
+        }
+        if (!node.isFile && node.canMove) {
             val moved = runCatching { DocumentsContract.moveDocument(cr, node.uri, docUri(parent), docUri(destDir)) }.getOrNull()
             if (moved != null) return nodeFor(destDir, moved)
         }
@@ -203,7 +271,7 @@ class SafFs(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(cr, out.uri) }
+            runCatching { if (out.isFile) File(out.docId).delete() else DocumentsContract.deleteDocument(cr, out.uri) }
             throw if (e is FsException) e else FsException("Copy failed: ${e.message}")
         }
         return resolve(out.path) ?: out
@@ -211,8 +279,15 @@ class SafFs(private val context: Context) {
 
     fun deletePermanently(node: Node) {
         if (node.path.isRoot) throw FsException("Refusing to delete an authorized root folder.")
-        if (!DocumentsContract.deleteDocument(cr, node.uri)) throw FsException("Could not delete ${node.path}")
+        val ok = if (node.isFile) File(node.docId).deleteRecursively() else DocumentsContract.deleteDocument(cr, node.uri)
+        if (!ok) throw FsException("Could not delete ${node.path}")
     }
+
+    private fun fileNode(tree: Uri, f: File, path: AgentPath) = Node(
+        path, tree, f.path, f.name, if (f.isDirectory) Document.MIME_TYPE_DIR else mimeFor(f.name),
+        if (f.isDirectory) -1 else f.length(), f.lastModified(),
+        Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_MOVE or Document.FLAG_SUPPORTS_WRITE,
+    )
 
     private fun docUri(n: Node) = DocumentsContract.buildDocumentUriUsingTree(n.treeUri, n.docId)
 
@@ -242,6 +317,14 @@ class SafFs(private val context: Context) {
     }
 
     companion object {
+        /** Android 11+ "All files access" (MANAGE_EXTERNAL_STORAGE), granted by the user in system settings. */
+        fun allFilesAccess(): Boolean = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+        fun storageRoot(): File = Environment.getExternalStorageDirectory().canonicalFile
+
+        /** [f] is [dir] or below it. Both must be canonical. */
+        fun isInside(f: File, dir: File): Boolean = f.path == dir.path || f.path.startsWith(dir.path.trimEnd('/') + "/")
+
         fun mimeFor(name: String): String {
             val ext = name.substringAfterLast('.', "").lowercase()
             return when (ext) {

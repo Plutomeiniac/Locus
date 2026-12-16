@@ -389,7 +389,8 @@ private fun FileSheet(node: Node, onDismiss: () -> Unit, onMessage: (String) -> 
             }
             Hairline(inset = 56)
             ListRow("Open with…", icon = Icons.Outlined.OpenInNew, onClick = {
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(node.uri, node.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val viewUri = if (node.isFile) androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(node.docId)) else node.uri
+                val view = Intent(Intent.ACTION_VIEW).setDataAndType(viewUri, node.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 runCatching { ctx.startActivity(Intent.createChooser(view, "Open with")) }.onFailure { onMessage("No app can open this file.") }
             })
             Hairline(inset = 56)
