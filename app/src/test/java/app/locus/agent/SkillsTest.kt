@@ -50,4 +50,13 @@ class SkillsTest {
         assertTrue(Tools.all().none { it.spec.name == "use_skill" })
         assertTrue(Tools.all(skills = listOf(Skill("Tidy", "d", "b"))).any { it.spec.name == "use_skill" && it.spec.risk == Risk.INTERNAL })
     }
+
+    @Test fun parsesYamlFrontMatter() {
+        val s = Skill.parse("---\nname: pdf-tools\ndescription: >\n  Work with PDF\n  files\nlicense: MIT\n---\n\n# PDF\nDo things.\n")
+        assertEquals("pdf-tools", s.name)
+        assertEquals("Work with PDF files", s.description)
+        assertEquals("# PDF\nDo things.", s.body)
+        assertEquals("folder", Skill.parse("---\ndescription: \"d\"\n---\nbody", fallbackName = "folder").name)
+        fails("---\nname: x\ndescription: d\nbody without closing")
+    }
 }

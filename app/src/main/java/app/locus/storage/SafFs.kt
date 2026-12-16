@@ -323,7 +323,7 @@ class SafFs(private val context: Context) {
         fun storageRoot(): File = Environment.getExternalStorageDirectory().canonicalFile
 
         /** [f] is [dir] or below it. Both must be canonical. */
-        fun isInside(f: File, dir: File): Boolean = f.path == dir.path || f.path.startsWith(dir.path.trimEnd('/') + "/")
+        fun isInside(f: File, dir: File): Boolean = f.path == dir.path || f.path.startsWith(dir.path.trimEnd(File.separatorChar) + File.separator)
 
         fun mimeFor(name: String): String {
             val ext = name.substringAfterLast('.', "").lowercase()

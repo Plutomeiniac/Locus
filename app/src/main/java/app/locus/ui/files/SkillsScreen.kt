@@ -39,7 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.locus.agent.GithubSkills
 import app.locus.agent.Skill
+import app.locus.agent.SkillInbox
+import androidx.compose.runtime.collectAsState
 import app.locus.ui.C
 import app.locus.ui.EmptyState
 import app.locus.ui.Hairline
@@ -65,6 +68,8 @@ fun SkillsScreen() {
     var creating by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Skill?>(null) }
     var pending by remember { mutableStateOf<Skill?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    var fetching by remember { mutableStateOf(false) }
 
     // Every change also re-warms the prompt cache: enabled skills are part of the system prompt.
     fun io(block: () -> Unit) = scope.launch {
@@ -99,6 +104,7 @@ fun SkillsScreen() {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.Add, "Add skill") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("New skill") }, onClick = { menu = false; creating = true })
+                    DropdownMenuItem(text = { Text("Install from link") }, onClick = { menu = false; linking = true })
                     DropdownMenuItem(text = { Text("Import .md file") }, onClick = { menu = false; importer.launch(arrayOf("text/*", "application/octet-stream")) })
                 }
             }
@@ -151,6 +157,19 @@ fun SkillsScreen() {
         )
     }
 
+    if (linking) LinkDialog(fetching, onDismiss = { linking = false }) { url ->
+        fetching = true
+        scope.launch {
+            try {
+                val (offers, problems) = withContext(Dispatchers.IO) { GithubSkills.fetch(url, app.browser.userAgent) }
+                SkillInbox.offer(offers)   // reviewed one by one in SkillInstallHost
+                linking = false
+                if (problems.isNotEmpty()) snack.showSnackbar("Skipped ${problems.size}: ${problems.first()}")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { snack.showSnackbar(e.message ?: "Failed") }
+            fetching = false
+        }
+    }
+
     if (creating) SkillEditor(onSave = { s -> creating = false; io { app.skills.add(s) } }, onDismiss = { creating = false })
 }
 
@@ -182,5 +201,59 @@ private fun SkillEditor(onSave: (Skill) -> Unit, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { parsed.getOrNull()?.let(onSave) }, enabled = parsed.isSuccess) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun LinkDialog(busy: Boolean, onDismiss: () -> Unit, onFetch: (String) -> Unit) {
+    var url by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.surfaceHigh,
+        title = { Text("Install from link", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                Text("A GitHub repository or folder (its SKILL.md files are listed) or any https link to a skill .md file. You review each skill before it is added.",
+                    style = MaterialTheme.typography.bodySmall, color = C.textMuted)
+                OutlinedTextField(url, { url = it.take(500) }, singleLine = true, label = { Text("https://") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { onFetch(url.trim()) }, enabled = !busy && url.isNotBlank()) { Text(if (busy) "Fetching..." else "Fetch") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Shows skills fetched from a link (by the user or the install_skill tool), one at a time. Only a tap here installs. */
+@Composable
+fun SkillInstallHost() {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val offers by SkillInbox.offers.collectAsState()
+    val o = offers.firstOrNull() ?: return
+    var error by remember(o) { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = C.surfaceHigh,
+        title = { Text("Install skill \"${o.skill.name}\"?", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                Text(TRUST_WARNING, style = MaterialTheme.typography.bodyMedium, color = C.warn)
+                Text("From ${o.source}", style = MaterialTheme.typography.bodySmall, color = C.textMuted, modifier = Modifier.padding(top = 4.dp))
+                error?.let { Text(it, color = C.danger, style = MaterialTheme.typography.bodySmall) }
+                SkillText(o.skill)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { app.skills.add(o.skill) }
+                        SkillInbox.drop(o)
+                        app.runner.warmUp()
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Failed" }
+                }
+            }) { Text("Install") }
+        },
+        dismissButton = { TextButton(onClick = { SkillInbox.drop(o) }) { Text("Skip") } },
     )
 }

@@ -122,6 +122,7 @@ class AgentRunner(
     }
 
     private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null, skills.enabled())
+        .let { if (s.internetTools) it + GithubSkills.tool(browser.userAgent) else it }
 
     /** Fills the KV cache with the system prompt. Safe to call any time; a real run waits on the engine lock. */
     fun warmUp() {

@@ -76,8 +76,23 @@ description: Write a Markdown report of what changed in a folder this week
 2. ...
 ```
 
-Add one in **Skills** (new, or import a `.md` file, max 8 KB). Only enabled skills are listed to
-the model. Skills are plain instructions: every action they lead to still needs the usual approval.
+Add one in **Skills**: write it, import a `.md` file, or **Install from link** (max 16 KB per
+skill). The common `SKILL.md` format with YAML front matter (`name:`, `description:`) is also
+accepted. Only enabled skills are listed to the model. Skills are plain instructions: every action
+they lead to still needs the usual approval.
+
+**Install from link** takes a GitHub repository or folder link (its `SKILL.md` files are listed,
+up to 10, via `api.github.com` and `raw.githubusercontent.com`) or any https link to a skill `.md`
+file. With Internet tools on, you can also paste a link in chat ("install the skills from
+https://github.com/…"); the agent's `install_skill` tool only fetches. Each skill is shown in full
+with its source and is installed only when you tap **Install**. Scripts and other files in a
+repository are never downloaded or run.
+
+## All files access
+
+The Android folder picker is limited on some phones (HyperOS shows "Can't use this folder").
+**Permissions > All files access** opens the system setting; once granted, **Add folder** uses an
+in-app folder browser. The agent still only sees folders you add, and the same approvals apply.
 
 ## First run
 
@@ -157,5 +172,7 @@ the agent search the web (DuckDuckGo's HTML endpoint) and drive an in-app browse
 - The Browser screen shows the same page the agent uses. You can log in to sites there yourself;
   cookies are kept on the phone. The browser only loads http(s) pages (cleartext http is blocked
   by the app's network policy), with no file access, downloads, location, camera or microphone.
+
+- `install_skill` fetches skill files from a link you give (see Skills). It never installs them.
 
 When the setting is off, the web tools are not offered to the model at all.

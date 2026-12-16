@@ -12,24 +12,46 @@ data class Skill(val name: String, val description: String, val body: String, va
     fun toMarkdown() = "# $name\ndescription: $description\n\n$body\n"
 
     companion object {
-        const val MAX_BYTES = 8 * 1024
+        const val MAX_BYTES = 16 * 1024
 
         fun slugOf(name: String) = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "skill" }
 
-        /** Parses the skill format; throws [IllegalArgumentException] with a user-readable message. */
-        fun parse(text: String): Skill {
+        /**
+         * Parses a skill; throws [IllegalArgumentException] with a user-readable message. Two formats:
+         * Locus ("# name" then "description: ...") and the common SKILL.md form with YAML front matter
+         * ("---", "name:", "description:", "---"). [fallbackName] is used when front matter has no name.
+         */
+        fun parse(text: String, fallbackName: String? = null): Skill {
             require(text.toByteArray().size <= MAX_BYTES) { "Skill is larger than ${MAX_BYTES / 1024} KB." }
-            val lines = text.replace("\r\n", "\n").lines().dropWhile { it.isBlank() }
+            val lines = text.removePrefix("\uFEFF").replace("\r\n", "\n").lines().dropWhile { it.isBlank() }
+            if (lines.firstOrNull()?.trim() == "---") return parseFrontMatter(lines, fallbackName)
             val head = lines.firstOrNull()?.trim().orEmpty()
             require(head.startsWith("# ")) { "The first line must be \"# <skill name>\"." }
             val name = head.removePrefix("# ").trim()
-            require(name.isNotEmpty() && name.length <= 60) { "The skill name must be 1-60 characters." }
             val rest = lines.drop(1).dropWhile { it.isBlank() }
             val descLine = rest.firstOrNull()?.trim().orEmpty()
             require(descLine.startsWith("description:", ignoreCase = true)) { "The second line must be \"description: <one line>\"." }
-            val description = descLine.substring("description:".length).trim()
+            return checked(name, descLine.substring("description:".length).trim(), rest.drop(1).joinToString("\n").trim())
+        }
+
+        private fun parseFrontMatter(lines: List<String>, fallbackName: String?): Skill {
+            val end = lines.drop(1).indexOfFirst { it.trim() == "---" }
+            require(end >= 0) { "Front matter is not closed with \"---\"." }
+            val meta = HashMap<String, String>()
+            var key: String? = null
+            for (l in lines.subList(1, end + 1)) {
+                val m = Regex("^([A-Za-z_-]+):\\s*(.*)$").find(l)
+                if (m != null && !l.startsWith(" ")) { key = m.groupValues[1].lowercase(); meta[key] = m.groupValues[2].trim() }
+                else if (key != null && l.isNotBlank()) meta[key] = (meta[key].orEmpty() + " " + l.trim()).trim()   // folded continuation
+            }
+            fun clean(v: String?) = v.orEmpty().removePrefix(">").removePrefix("|").trim().removeSurrounding("\"").removeSurrounding("'").trim()
+            val name = clean(meta["name"]).ifEmpty { fallbackName.orEmpty() }
+            return checked(name, clean(meta["description"]).take(200), lines.drop(end + 2).joinToString("\n").trim())
+        }
+
+        private fun checked(name: String, description: String, body: String): Skill {
+            require(name.isNotEmpty() && name.length <= 60) { "The skill name must be 1-60 characters." }
             require(description.isNotEmpty() && description.length <= 200) { "The description must be 1-200 characters." }
-            val body = rest.drop(1).joinToString("\n").trim()
             require(body.isNotEmpty()) { "The skill has no instructions." }
             return Skill(name, description, body)
         }

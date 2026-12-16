@@ -51,6 +51,7 @@ import androidx.navigation.navArgument
 import app.locus.ui.browser.BrowserScreen
 import app.locus.ui.chat.ActivityScreen
 import app.locus.ui.chat.ApprovalHost
+import app.locus.ui.files.SkillInstallHost
 import app.locus.ui.chat.ChatScreen
 import app.locus.ui.files.FilesScreen
 import app.locus.ui.files.HistoryScreen
@@ -156,6 +157,7 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
             }
             // Approval requests can arrive while any screen is showing.
             ApprovalHost()
+            SkillInstallHost()
         }
     }
 }
