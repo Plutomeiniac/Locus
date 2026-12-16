@@ -19,6 +19,9 @@ class LocusApp : Application() {
     lateinit var engine: LlamaEngine; private set
     lateinit var runner: AgentRunner; private set
 
+    /** Outlives screens: model loads and file operations started from the UI are not cancelled by navigation. */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         db = LocusDb.create(this)

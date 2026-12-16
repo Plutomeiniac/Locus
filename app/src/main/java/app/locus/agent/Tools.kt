@@ -175,7 +175,7 @@ object Tools {
             val paths = a.list("paths").take(10)
             if (paths.isEmpty()) throw FsException("No paths given.")
             ctx.tainted = true
-            paths.joinToString("\n\n") { ps ->
+            paths.map { ps ->
                 val r = runCatching {
                     val n = ctx.node(ps)
                     val text = ctx.text.extract(n.name, n.mime, n.size, { ctx.fs.open(n) }, maxChars = 9000, maxPdfPages = 30)
@@ -185,7 +185,7 @@ object Tools {
                     ctx.llm.complete(prompt, 350).trim()
                 }
                 "## $ps\n" + r.getOrElse { "(failed: ${it.message})" }
-            }
+            }.joinToString("\n\n")
         }
     }
 
@@ -243,12 +243,12 @@ object Tools {
         srcs.firstOrNull { it.name.lowercase() in existing }?.let { throw FsException("${dest.child(it.name)} already exists; copying would overwrite it.") }
         Plan("Copy ${srcs.size} item(s) to $dest", Risk.CREATE, srcs.map { PlannedChange("copy", it.path.toString(), dest.child(it.name).toString()) }) {
             val d = destNode ?: ctx.fs.ensureDirs(dest)
-            srcs.joinToString("\n") { s ->
+            srcs.map { s ->
                 coroutineContext.ensureActive()
                 val c = ctx.fs.copy(s, d, s.name)
                 ctx.record("COPY", s.path.toString(), c.path.toString())
                 "Copied ${s.path} -> ${c.path}"
-            }
+            }.joinToString("\n")
         }
     }
 
@@ -264,12 +264,12 @@ object Tools {
         srcs.firstOrNull { it.name.lowercase() in existing }?.let { throw FsException("${dest.child(it.name)} already exists; moving would overwrite it.") }
         Plan("Move ${srcs.size} item(s) to $dest", Risk.DESTRUCTIVE, srcs.map { PlannedChange("move", it.path.toString(), dest.child(it.name).toString()) }) {
             val d = destNode ?: ctx.fs.ensureDirs(dest).also { ctx.record("CREATE", "", it.path.toString()) }
-            srcs.joinToString("\n") { s ->
+            srcs.map { s ->
                 coroutineContext.ensureActive()
                 val m = ctx.fs.move(s, d)
                 ctx.record("MOVE", s.path.toString(), m.path.toString())
                 "Moved ${s.path} -> ${m.path}"
-            }
+            }.joinToString("\n")
         }
     }
 
@@ -291,7 +291,7 @@ object Tools {
     ) { a, ctx ->
         val nodes = a.list("paths").map { ctx.node(it) }
         Plan("Delete ${nodes.size} item(s) (moved to trash, undoable)", Risk.DESTRUCTIVE, nodes.map { PlannedChange("delete", it.path.toString()) }) {
-            nodes.joinToString("\n") { n -> coroutineContext.ensureActive(); val t = ctx.trash(n); "Deleted ${n.path} (recoverable from ${t.path})" }
+            nodes.map { n -> coroutineContext.ensureActive(); val t = ctx.trash(n); "Deleted ${n.path} (recoverable from ${t.path})" }.joinToString("\n")
         }
     }
 

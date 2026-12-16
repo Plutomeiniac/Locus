@@ -92,8 +92,13 @@ class AgentRunner(
 
     /** Starts an agent run. Returns immediately; observe [state]. */
     fun send(conversationId: Long?, text: String, attachments: List<Attachment> = emptyList()): Boolean {
-        if (_state.value.running || text.isBlank() && attachments.isEmpty()) return false
-        job = scope.launch { run(conversationId, text.trim(), attachments) }
+        if (text.isBlank() && attachments.isEmpty()) return false
+        synchronized(this) {
+            if (_state.value.running) return false
+            // Marked running synchronously so a double tap cannot start two runs.
+            _state.value = RunState(running = true, conversationId = conversationId?.takeIf { it > 0 })
+        }
+        job = scope.launch { run(conversationId?.takeIf { it > 0 }, text.trim(), attachments) }
         return true
     }
 

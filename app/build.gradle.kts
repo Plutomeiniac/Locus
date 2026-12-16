@@ -9,6 +9,13 @@ plugins {
 }
 
 // Release signing is read from ../keystore.properties (never committed). Missing file = unsigned release.
+// Optional OpenCL SDK (headers + link stub) enabling the Adreno GPU backend; see scripts/build-opencl-sdk.sh.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val openclSdk: String? = (findProperty("locus.openclSdk") as String?) ?: localProps.getProperty("locus.openclSdk")
+
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -33,6 +40,7 @@ android {
                     "-DANDROID_STL=c++_shared",
                     "-DCMAKE_BUILD_TYPE=Release",
                 )
+                if (openclSdk != null) arguments += "-DLOCUS_OPENCL_SDK=$openclSdk"
                 cppFlags += listOf("-std=c++17")
             }
         }

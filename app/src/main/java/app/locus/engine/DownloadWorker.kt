@@ -31,7 +31,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (!HfApi.validRepo(repo) || !HfApi.validFile(path)) return@withContext Result.failure(workDataOf(ERROR to "Invalid model reference"))
         var size = inputData.getLong(SIZE, -1)
         var sha = inputData.getString(SHA)
-        val store = ModelStore(applicationContext)
+        val store = (applicationContext as app.locus.LocusApp).models
         val name = path.substringAfterLast('/')
         val target = File(store.dir, name)
         if (target.exists()) return@withContext Result.success()

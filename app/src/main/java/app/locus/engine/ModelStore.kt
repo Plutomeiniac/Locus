@@ -87,6 +87,7 @@ class ModelStore(private val context: Context) {
             .setInputData(workDataOf(DownloadWorker.REPO to repo, DownloadWorker.PATH to path, DownloadWorker.SIZE to size, DownloadWorker.SHA to sha256))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresStorageNotLow(true).build())
             .addTag(TAG)
+            .addTag("file:" + path.substringAfterLast('/'))
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(workName(path), ExistingWorkPolicy.KEEP, req)
     }

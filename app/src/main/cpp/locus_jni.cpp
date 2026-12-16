@@ -154,8 +154,8 @@ Java_app_locus_engine_LlamaNative_loadModel(JNIEnv *env, jclass, jstring jpath, 
     std::string path = jstr(env, jpath);
     llama_model_params p = llama_model_default_params();
     p.n_gpu_layers = n_gpu_layers;   // default is "all"; CPU mode must pass 0 explicitly
-    p.use_mmap = use_mmap;
-    p.use_mlock = false;
+    // mmap keeps weights in the page cache (reclaimable by Android) instead of anonymous memory; never mlock.
+    p.load_mode = use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     llama_model *m = llama_model_load_from_file(path.c_str(), p);
     if (!m) LOGE("failed to load model %s", path.c_str());
     return reinterpret_cast<jlong>(m);

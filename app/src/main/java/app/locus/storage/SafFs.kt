@@ -62,7 +62,7 @@ class SafFs(private val context: Context) {
         return AgentPath.validName(tail).getOrNull() ?: AgentPath.validName(id.substringBefore(':')).getOrNull() ?: "Folder"
     }
 
-    fun root(label: String): Root = roots().firstOrNull { it.label.equals(label, ignoreCase = true) }
+    fun root(label: String): Root = roots().let { rs -> rs.firstOrNull { it.label == label } ?: rs.firstOrNull { it.label.equals(label, ignoreCase = true) } }
         ?: throw FsException("'/$label' is not an authorized folder. Authorized: ${roots().joinToString { "/" + it.label }.ifEmpty { "none" }}")
 
     fun rootNode(r: Root): Node {
