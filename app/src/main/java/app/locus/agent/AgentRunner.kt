@@ -1,6 +1,7 @@
 package app.locus.agent
 
 import android.content.Context
+import java.io.File
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -92,7 +93,7 @@ class AgentRunner(
         // Settings (internet tools, skills toggles...) change the tool list, so re-warm on those too.
         scope.launch {
             combine(engine.state, settings.flow) { st, cfg -> (st is EngineState.Ready) to cfg }
-                .distinctUntilChanged().collect { (ready, _) -> if (ready) warmUp() }
+                .distinctUntilChanged().collect { (ready, _) -> if (ready) warmUp() else restoredKey = null }
         }
     }
 
@@ -139,10 +140,28 @@ class AgentRunner(
                 val s = settings.get()
                 val think = ChatFormat.thinkCapable(model.chatTemplate)
                 val prompt = ChatFormat.render(systemFor(s), toolsFor(s).map { it.spec }, emptyList(), ChatFormat.dialectFor(model.chatTemplate), false, think)
+                // A snapshot of the processed prompt survives restarts: loading it takes ~1 s, recomputing 40-100 s.
+                // Keyed by what changes the weights or KV layout; the stored tokens decide how much of it is reused.
+                val dir = File(context.noBackupFilesDir, "kv").apply { mkdirs() }
+                val key = sha256(listOf(model.file.path, model.sizeBytes, model.file.lastModified(), model.ctx, model.gpuLayers,
+                    model.adapters, s.flashAttn).joinToString("\u0001"))
+                val snap = File(dir, "$key.bin")
+                if (restoredKey != key && snap.isFile && !_state.value.running) engine.loadState(snap)
+                restoredKey = key
                 engine.generate(prompt, 0) {}
+                val st = engine.stats.value
+                if (st != null && st.reused < st.promptTokens) {   // new tokens were computed: refresh the snapshot
+                    dir.listFiles()?.filter { it.name != snap.name }?.forEach { it.delete() }
+                    engine.saveState(snap)
+                }
             }
         }
     }
+
+    @Volatile private var restoredKey: String? = null
+
+    private fun sha256(s: String) = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+        .joinToString("") { "%02x".format(it) }.take(32)
 
     fun respond(approved: Boolean) {
         _approval.value?.answer?.complete(approved)

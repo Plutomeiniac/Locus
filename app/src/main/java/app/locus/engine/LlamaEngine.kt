@@ -246,6 +246,25 @@ class LlamaEngine(private val context: Context, private val settings: SettingsRe
         }
     }
 
+    /**
+     * Prompt-cache snapshot on disk. [key] must change whenever the weights or KV layout change (model file, adapters,
+     * context, GPU layers); tokens are stored with the state, so a stale prompt only reduces reuse, never corrupts it.
+     */
+    suspend fun saveState(f: File): Boolean = lock.withLock {
+        withContext(dispatcher) {
+            val sess = session.takeIf { it != 0L } ?: return@withContext false
+            val tmp = File(f.path + ".tmp")
+            val ok = LlamaNative.saveState(sess, tmp.path) && tmp.renameTo(f)
+            if (!ok) tmp.delete()
+            ok
+        }
+    }
+
+    /** @return restored token count, 0 if [f] could not be used (the cache is then empty). */
+    suspend fun loadState(f: File): Int = lock.withLock {
+        withContext(dispatcher) { session.takeIf { it != 0L }?.let { LlamaNative.loadState(it, f.path) } ?: 0 }
+    }
+
     /** Waits briefly when the device is hot instead of making it hotter. */
     private suspend fun thermalGate(s: AppSettings) {
         if (!s.thermalGuard) return

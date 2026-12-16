@@ -383,6 +383,34 @@ Java_app_locus_engine_LlamaNative_applyLoras(JNIEnv *env, jclass, jlong h, jlong
     s->cached.clear();
 }
 
+// Saves the KV/recurrent state of the cached tokens to [path]. The token list is stored with it, so a later load
+// is only reused where the new prompt matches those tokens exactly (the normal prefix check in generate).
+JNIEXPORT jboolean JNICALL
+Java_app_locus_engine_LlamaNative_saveState(JNIEnv *env, jclass, jlong h, jstring jpath) {
+    auto *s = reinterpret_cast<Session *>(h);
+    if (s->cached.empty()) return JNI_FALSE;
+    std::string path = jstr(env, jpath);
+    return llama_state_seq_save_file(s->ctx, path.c_str(), 0, s->cached.data(), s->cached.size()) > 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+// Replaces the current state with the one in [path]. Returns the number of restored tokens, 0 on failure (state cleared).
+JNIEXPORT jint JNICALL
+Java_app_locus_engine_LlamaNative_loadState(JNIEnv *env, jclass, jlong h, jstring jpath) {
+    auto *s = reinterpret_cast<Session *>(h);
+    std::string path = jstr(env, jpath);
+    llama_memory_clear(llama_get_memory(s->ctx), true);
+    s->cached.clear();
+    std::vector<llama_token> toks(llama_n_ctx(s->ctx));
+    size_t n = 0;
+    if (llama_state_seq_load_file(s->ctx, path.c_str(), 0, toks.data(), toks.size(), &n) == 0 || n == 0) {
+        llama_memory_clear(llama_get_memory(s->ctx), true);
+        return 0;
+    }
+    toks.resize(n);
+    s->cached = std::move(toks);
+    return (jint) n;
+}
+
 /** Synthetic benchmark: prompt processing of pp tokens and generation of tg tokens. Returns "pp_tok_s tg_tok_s". */
 JNIEXPORT jstring JNICALL
 Java_app_locus_engine_LlamaNative_bench(JNIEnv *env, jclass, jlong h, jint pp, jint tg) {

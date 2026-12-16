@@ -25,5 +25,7 @@ object LlamaNative {
     @JvmStatic external fun loadLora(model: Long, path: String): Long
     @JvmStatic external fun freeLora(adapter: Long)
     @JvmStatic external fun applyLoras(session: Long, adapters: LongArray, scales: FloatArray)
+    @JvmStatic external fun saveState(session: Long, path: String): Boolean
+    @JvmStatic external fun loadState(session: Long, path: String): Int
     @JvmStatic external fun bench(session: Long, pp: Int, tg: Int): String
 }
