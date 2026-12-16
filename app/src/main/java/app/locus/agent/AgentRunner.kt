@@ -80,6 +80,7 @@ class AgentRunner(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     private val json = Json { ignoreUnknownKeys = true }
+    private val phoneTools = PhoneTools(app.locus.phone.PhoneControl(context.applicationContext))
 
     private val _state = MutableStateFlow(RunState())
     val state: StateFlow<RunState> = _state.asStateFlow()
@@ -106,6 +107,7 @@ class AgentRunner(
             deviceNote = "Device: ${prof.manufacturer} ${prof.model}.",
             internet = s.internetTools,
             skills = skills.enabled(),
+            phone = s.phoneControl,
         )
     }
 
@@ -130,6 +132,7 @@ class AgentRunner(
 
     private fun toolsFor(s: AppSettings) = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null, skills.enabled())
         .let { if (s.internetTools) it + GithubSkills.tool(browser.userAgent) else it }
+        .let { if (s.phoneControl) it + phoneTools.all() else it }
 
     /** Fills the KV cache with the system prompt. Safe to call any time; a real run waits on the engine lock. */
     fun warmUp() {
@@ -237,12 +240,13 @@ class AgentRunner(
                 tools = toolsFor(s),
                 dialect = ChatFormat.dialectFor(model.chatTemplate),
                 config = AgentConfig(maxSteps = s.maxSteps, maxTokensPerStep = s.maxTokens, thinking = s.thinking && thinkCapable, thinkCapable = thinkCapable,
-                    approveWritesAfterReading = s.approveWritesAfterReading, autoApproveWeb = s.autoApproveWeb, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),
+                    approveWritesAfterReading = s.approveWritesAfterReading, autoApproveWeb = s.autoApproveWeb, autoApprovePhone = s.autoApprovePhone, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),
                 approve = { req ->
                     add(TimelineItem("approval", "Waiting for approval", req.summary, req.risk.name))
                     val d = CompletableDeferred<Boolean>()
                     _approval.value = PendingApproval(req, d)
-                    d.await()
+                    app.locus.ApprovalReceiver.show(context, req)
+                    try { d.await() } finally { app.locus.ApprovalReceiver.clear(context) }
                 },
                 emit = { e ->
                     when (e) {

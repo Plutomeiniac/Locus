@@ -13,6 +13,14 @@
          is unavailable. The agent is still limited to folders the user adds in Permissions. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
+    <!-- phone_open_app lists launchable apps by name. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LocusApp"
         android:allowBackup="false"
@@ -60,6 +68,20 @@
                 <data android:mimeType="application/*" />
             </intent-filter>
         </activity>
+
+        <!-- Phone control: only active after the user turns it on in Settings > Accessibility. -->
+        <service
+            android:name=".phone.PhoneControlService"
+            android:exported="true"
+            android:label="@string/phone_control_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/phone_control" />
+        </service>
+
+        <receiver android:name=".ApprovalReceiver" android:exported="false" />
 
         <service
             android:name=".AgentService"

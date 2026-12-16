@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Locus</string>
     <string name="share_label">Ask Locus</string>
+    <string name="phone_control_label">Locus phone control</string>
+    <string name="phone_control_desc">Lets the Locus assistant open apps, read the screen, tap, type and scroll when you ask it to. It only acts during a task you start, runs fully on this phone, and asks before taps and typing unless you turn on auto-approve. Turn it off here any time.</string>
 </resources>

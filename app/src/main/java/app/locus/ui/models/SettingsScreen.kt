@@ -15,6 +15,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.locus.phone.PhoneControlService
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,8 @@ private enum class Dialog { CTX, THREADS, BATCH, MAX_TOKENS, CLEAR_CHATS, CLEAR_
 fun SettingsScreen() {
     val app = LocalApp.current
     val ctx = LocalContext.current
+    var phoneOn by remember { mutableStateOf(PhoneControlService.instance != null) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { phoneOn = PhoneControlService.instance != null }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { TpsHistory.start(app.engine) }
@@ -180,6 +183,17 @@ fun SettingsScreen() {
                             subtitle = "Clicks and typing on web pages run without asking. A web page can steer the agent, so it may press buttons you " +
                                 "would not (buy, send, delete). Once a task has read your files or notes, it still asks.") { v ->
                             save { it.copy(autoApproveWeb = v) }
+                        }
+                        SwitchRow("Phone control", s.phoneControl,
+                            subtitle = if (!phoneOn) "Lets the agent open apps, read the screen, tap and type. Also turn on \"Locus phone control\" in Android Accessibility settings (tap here after enabling this)."
+                            else "On. The agent can operate other apps during tasks you start.") { v ->
+                            save { it.copy(phoneControl = v) }
+                            if (v && !phoneOn) ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        if (s.phoneControl) SwitchRow("Auto-approve phone actions", s.autoApprovePhone,
+                            subtitle = "Taps and typing in other apps run without asking. On-screen text can steer the agent, so it could send, buy or delete " +
+                                "without you confirming. You get a notification to approve when this is off.") { v ->
+                            save { it.copy(autoApprovePhone = v) }
                         }
                         SwitchRow("Pause when the phone is hot", s.thermalGuard,
                             subtitle = "Waits or stops generation when the phone overheats, protecting the battery and the device.") { v ->

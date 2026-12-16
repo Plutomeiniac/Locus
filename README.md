@@ -88,6 +88,19 @@ https://github.com/…"); the agent's `install_skill` tool only fetches. Each sk
 with its source and is installed only when you tap **Install**. Scripts and other files in a
 repository are never downloaded or run.
 
+## Phone control
+
+Settings > Agent & safety > **Phone control** lets the agent operate other apps: open an app,
+read the screen, tap, type, scroll, press Back or Home. Turn on **Locus phone control** in
+Android Settings > Accessibility as well. On Android 13+ a sideloaded app's accessibility switch
+is greyed out at first: open App info for Locus, tap the ⋮ menu, choose **Allow restricted
+settings**, then turn it on.
+
+Taps and typing ask first. When Locus is in the background the request arrives as a
+notification with **Allow** and **Deny**. **Auto-approve phone actions** skips that; on-screen
+text can steer the agent, so only turn it on if you accept that risk. Screen content counts as
+local data: after reading the screen, web requests need approval. Locus never types passwords.
+
 ## All files access
 
 The Android folder picker is limited on some phones (HyperOS shows "Can't use this folder").

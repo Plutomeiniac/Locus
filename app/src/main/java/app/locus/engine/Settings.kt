@@ -37,6 +37,10 @@ data class AppSettings(
     val internetTools: Boolean = false,
     /** Clicks and typing on web pages run without asking, until the task has read local data. */
     val autoApproveWeb: Boolean = false,
+    /** Offer the phone_* tools (needs Locus turned on in Accessibility settings). */
+    val phoneControl: Boolean = false,
+    /** Taps and typing in other apps run without asking. */
+    val autoApprovePhone: Boolean = false,
     /** LoRA adapters by file name; enabled ones are applied after every model load. */
     val adapters: Map<String, AdapterPref> = emptyMap(),
 )
@@ -76,6 +80,8 @@ class SettingsRepo(private val context: Context) {
         val maxSteps = intPreferencesKey("max_steps")
         val approveWrites = booleanPreferencesKey("approve_writes")
         val autoWeb = booleanPreferencesKey("auto_approve_web")
+        val phone = booleanPreferencesKey("phone_control")
+        val autoPhone = booleanPreferencesKey("auto_approve_phone")
         val thermal = booleanPreferencesKey("thermal_guard")
         val internet = booleanPreferencesKey("internet_tools")
         val adapters = stringPreferencesKey("lora_adapters")
@@ -108,6 +114,8 @@ class SettingsRepo(private val context: Context) {
             thermalGuard = p[K.thermal] ?: d.thermalGuard,
             internetTools = p[K.internet] ?: d.internetTools,
             autoApproveWeb = p[K.autoWeb] ?: d.autoApproveWeb,
+            phoneControl = p[K.phone] ?: d.phoneControl,
+            autoApprovePhone = p[K.autoPhone] ?: d.autoApprovePhone,
             adapters = AdapterPref.decode(p[K.adapters]),
         )
     }
@@ -122,6 +130,7 @@ class SettingsRepo(private val context: Context) {
             p[K.maxTokens] = s.maxTokens; p[K.thinking] = s.thinking; p[K.gpu] = s.gpu; p[K.gpuLayers] = s.gpuLayers
             p[K.fa] = s.flashAttn; p[K.maxSteps] = s.maxSteps; p[K.approveWrites] = s.approveWritesAfterReading; p[K.thermal] = s.thermalGuard
             p[K.internet] = s.internetTools; p[K.autoWeb] = s.autoApproveWeb
+            p[K.phone] = s.phoneControl; p[K.autoPhone] = s.autoApprovePhone
             p[K.adapters] = AdapterPref.encode(s.adapters)
         }
     }

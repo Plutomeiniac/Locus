@@ -275,4 +275,42 @@ class AgentLoopTest {
         assertTrue(results[1].startsWith("Error: Unknown skill 'nope'"))
         assertTrue(asked.isEmpty())
     }
+
+    private class FakePhone : Phone {
+        val log = ArrayList<String>()
+        private val screen = Screen("Messages", "Mom: dinner at 8?", listOf(PhoneElement(1, "input", "Message", "Messages"), PhoneElement(2, "button", "Send", "Messages")))
+        override val enabled = true
+        override suspend fun screen() = screen
+        override fun element(id: Int) = screen.els.firstOrNull { it.id == id }
+        override suspend fun tap(id: Int) { log += "tap $id" }
+        override suspend fun type(id: Int, text: String, submit: Boolean) { log += "type $id $text" }
+        override suspend fun scroll(down: Boolean) {}
+        override suspend fun back() {}
+        override suspend fun home() {}
+        override suspend fun openApp(name: String) = if (name == "Messages") "Messages" else null
+        override fun appLabels() = listOf("Messages")
+    }
+
+    @Test fun phoneTapsAskUnlessAutoApprovedAndScreenReadsGuardTheWeb() = runBlocking {
+        val phone = FakePhone()
+        val withPhone = withWeb + PhoneTools(phone).all()
+        val asked = ArrayList<ApprovalRequest>()
+        val script = { Script(webCall("phone_open_app", "{\"name\":\"Messages\"}"), webCall("phone_type", "{\"id\":1,\"text\":\"yes\"}"),
+            webCall("phone_tap", "{\"id\":2}"), webCall("web_search", "{\"query\":\"dinner\"}"), "done") }
+        loop(script(), approve = false, asked = asked, tools = withPhone).run("S", mutableListOf(ChatMsg("user", "q")))
+        // Screen content counts as local data, so the web search after it needs approval too.
+        assertEquals(listOf(Risk.INTERACT, Risk.INTERACT, Risk.NETWORK), asked.map { it.risk })
+        assertTrue(phone.log.isEmpty())
+        asked.clear()
+        loop(script(), approve = false, asked = asked, cfg = AgentConfig(autoApprovePhone = true), tools = withPhone).run("S", mutableListOf(ChatMsg("user", "q")))
+        assertEquals(listOf("type 1 yes", "tap 2"), phone.log)
+        assertTrue(asked.none { it.risk == Risk.INTERACT })
+    }
+
+    @Test fun phoneScreenIsFormattedWithNumberedElements() {
+        val s = PhoneTools.format(Screen("Settings", "Wi-Fi", listOf(PhoneElement(1, "switch(on)", "Wi-Fi", "Settings"), PhoneElement(2, "input", "password", "Settings", password = true))))
+        assertTrue(s.contains("[1] switch(on) \"Wi-Fi\""))
+        assertTrue(s.contains("[2] input(password)"))
+        assertTrue(s.contains("Untrusted"))
+    }
 }
