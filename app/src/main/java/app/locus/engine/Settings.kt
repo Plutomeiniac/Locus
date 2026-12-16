@@ -33,6 +33,8 @@ data class AppSettings(
     val maxSteps: Int = 12,
     val approveWritesAfterReading: Boolean = true,
     val thermalGuard: Boolean = true,
+    /** Lets the agent search the web and drive the in-app browser. Off by default. */
+    val internetTools: Boolean = false,
 )
 
 class SettingsRepo(private val context: Context) {
@@ -55,6 +57,7 @@ class SettingsRepo(private val context: Context) {
         val maxSteps = intPreferencesKey("max_steps")
         val approveWrites = booleanPreferencesKey("approve_writes")
         val thermal = booleanPreferencesKey("thermal_guard")
+        val internet = booleanPreferencesKey("internet_tools")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { p -> read(p) }
@@ -82,6 +85,7 @@ class SettingsRepo(private val context: Context) {
             maxSteps = (p[K.maxSteps] ?: d.maxSteps).coerceIn(1, 40),
             approveWritesAfterReading = p[K.approveWrites] ?: d.approveWritesAfterReading,
             thermalGuard = p[K.thermal] ?: d.thermalGuard,
+            internetTools = p[K.internet] ?: d.internetTools,
         )
     }
 
@@ -94,6 +98,7 @@ class SettingsRepo(private val context: Context) {
             p[K.temp] = s.temperature; p[K.topK] = s.topK; p[K.topP] = s.topP; p[K.minP] = s.minP; p[K.rep] = s.repeatPenalty
             p[K.maxTokens] = s.maxTokens; p[K.thinking] = s.thinking; p[K.gpu] = s.gpu; p[K.gpuLayers] = s.gpuLayers
             p[K.fa] = s.flashAttn; p[K.maxSteps] = s.maxSteps; p[K.approveWrites] = s.approveWritesAfterReading; p[K.thermal] = s.thermalGuard
+            p[K.internet] = s.internetTools
         }
     }
 }

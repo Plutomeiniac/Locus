@@ -171,6 +171,11 @@ fun SettingsScreen() {
                             subtitle = "Text inside documents could try to steer the agent; you confirm every change it makes afterwards.") { v ->
                             save { it.copy(approveWritesAfterReading = v) }
                         }
+                        SwitchRow("Internet tools", s.internetTools,
+                            subtitle = "Lets the agent search the web and use the in-app browser. Search queries and web addresses are sent to the search engine and websites. " +
+                                "Your files and chats are never sent unless you approve.") { v ->
+                            save { it.copy(internetTools = v) }
+                        }
                         SwitchRow("Pause when the phone is hot", s.thermalGuard,
                             subtitle = "Waits or stops generation when the phone overheats, protecting the battery and the device.") { v ->
                             save { it.copy(thermalGuard = v) }
@@ -203,7 +208,7 @@ fun SettingsScreen() {
                     Column {
                         Stat("Version", BuildConfig.VERSION_NAME)
                         Text("Everything runs on this phone. Conversations, memory and files never leave it. " +
-                            "The network is used only to download models from Hugging Face.",
+                            "The network is used to download models from Hugging Face and, only if you turn on internet tools or use the browser, for web pages and searches.",
                             style = MaterialTheme.typography.bodyMedium, color = C.textMuted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                         Text("Open-source licenses", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
                         Stat("llama.cpp / ggml", "MIT")

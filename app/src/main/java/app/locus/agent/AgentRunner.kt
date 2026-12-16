@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
 import app.locus.AgentService
+import app.locus.browser.BrowserController
 import app.locus.data.ConversationEntity
 import app.locus.data.LocusDb
 import app.locus.data.MessageEntity
@@ -68,6 +69,7 @@ class AgentRunner(
     private val extractor: TextExtractor,
     private val engine: LlamaEngine,
     private val settings: SettingsRepo,
+    private val browser: BrowserController,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -143,6 +145,9 @@ class AgentRunner(
             val ctx = ToolContext(fs, db, extractor, { prompt, max -> engine.generate(prompt, max) {} }, taskId)
             // Earlier turns of this chat may already contain document text, so the taint carries over.
             ctx.tainted = attachments.isNotEmpty() || history.any { it.role == "tool" || (it.role == "user" && it.content.contains("<attachment ")) }
+            // Same for local data: any earlier non-web tool result may hold file names, contents or memories.
+            ctx.localDataRead = attachments.isNotEmpty() ||
+                history.any { (it.role == "tool" && !it.content.startsWith(WebTools.MARK)) || (it.role == "user" && it.content.contains("<attachment ")) }
             val thinkCapable = ChatFormat.thinkCapable(model.chatTemplate)
             if (!thinkCapable) ctx.assistantPrefill = ""
             val prof = DeviceProfiler.profile(context)
@@ -151,9 +156,11 @@ class AgentRunner(
                 memories = db.memory().recent(25).map { "#${it.id}: ${it.text}" },
                 today = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()),
                 deviceNote = "Device: ${prof.manufacturer} ${prof.model}.",
+                internet = s.internetTools,
             )
             val loop = AgentLoop(
-                gen = engine, tools = Tools.all(), ctx = ctx,
+                gen = engine, ctx = ctx,
+                tools = Tools.all(if (s.internetTools) WebTools(browser) { q -> WebSearch.fetch(q, browser.userAgent) } else null),
                 dialect = ChatFormat.dialectFor(model.chatTemplate),
                 config = AgentConfig(maxSteps = s.maxSteps, maxTokensPerStep = s.maxTokens, thinking = s.thinking && thinkCapable, thinkCapable = thinkCapable,
                     approveWritesAfterReading = s.approveWritesAfterReading, contextChars = (model.ctx - s.maxTokens).coerceAtLeast(1024) * 3, contextTokens = model.ctx),
@@ -202,6 +209,7 @@ class AgentRunner(
         } finally {
             withContext(NonCancellable) {
                 _approval.value?.answer?.complete(false); _approval.value = null
+                browser.agentFinished()
                 db.tasks().get(taskId)?.let {
                     db.tasks().update(it.copy(status = status, endedAt = System.currentTimeMillis(), tokens = tokens,
                         steps = json.encodeToString(ListSerializer(TimelineItem.serializer()), timeline)))

@@ -44,6 +44,9 @@ class ToolContext(
     /** Set once untrusted file content has entered the conversation; see [AgentLoop]. */
     var tainted = false
 
+    /** Set once local file names/contents, attachments or memories entered the conversation; network calls then need approval. */
+    var localDataRead = false
+
     /** Appended after "<|im_start|>assistant\n" in tool-internal prompts (disables thinking when supported). */
     var assistantPrefill: String = ChatFormat.THINK_OFF
 

@@ -12,10 +12,10 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
-private fun p(name: String, desc: String, type: ParamType = ParamType.STRING, required: Boolean = true, enum: List<String>? = null, max: Long? = null, maxLength: Int = 4096) =
+internal fun p(name: String, desc: String, type: ParamType = ParamType.STRING, required: Boolean = true, enum: List<String>? = null, max: Long? = null, maxLength: Int = 4096) =
     Param(name, type, desc, required, enum, maxLength = maxLength, min = if (type == ParamType.INTEGER) 0 else null, max = max)
 
-private fun tool(name: String, desc: String, risk: Risk, vararg params: Param, plan: suspend (Args, ToolContext) -> Plan) = object : Tool {
+internal fun tool(name: String, desc: String, risk: Risk, vararg params: Param, plan: suspend (Args, ToolContext) -> Plan) = object : Tool {
     override val spec = ToolSpec(name, desc, params.toList(), risk)
     override suspend fun plan(a: Args, ctx: ToolContext) = plan(a, ctx)
 }
@@ -27,11 +27,12 @@ private fun Node.line() = (if (isDir) "[dir]  " else "[file] ") + path + (if (is
 object Tools {
     const val MAX_RESULT = 6000
 
-    fun all(): List<Tool> = listOf(
+    /** Web tools are only offered (and only callable) when [web] is given, i.e. internet tools are on. */
+    fun all(web: WebTools? = null): List<Tool> = listOf(
         listFolders, listDirectory, searchFiles, readDocument, searchContents, findDuplicates, summarizeDocuments,
         createFolder, writeFile, copyItems, moveItems, renameItem, deleteItems, organizeFolder, generateReport,
         remember, recall, forget,
-    )
+    ) + web?.all().orEmpty()
 
     val listFolders = tool("list_authorized_folders", "List the folders the user has authorized. All paths start with one of these.", Risk.READ) { _, ctx ->
         read("List authorized folders") {
@@ -381,6 +382,7 @@ object Tools {
     ) { a, ctx ->
         Plan("Recall ${a.str("query")}", Risk.INTERNAL) {
             val r = ctx.db.memory().search(a.str("query").trim())
+            ctx.localDataRead = true
             if (r.isEmpty()) "No memories match." else r.joinToString("\n") { "#${it.id}: ${it.text}" }
         }
     }

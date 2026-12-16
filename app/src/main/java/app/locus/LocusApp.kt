@@ -2,6 +2,7 @@ package app.locus
 
 import android.app.Application
 import app.locus.agent.AgentRunner
+import app.locus.browser.BrowserController
 import app.locus.data.LocusDb
 import app.locus.engine.LlamaEngine
 import app.locus.engine.ModelStore
@@ -18,6 +19,7 @@ class LocusApp : Application() {
     lateinit var models: ModelStore; private set
     lateinit var engine: LlamaEngine; private set
     lateinit var runner: AgentRunner; private set
+    lateinit var browser: BrowserController; private set
 
     /** Outlives screens: model loads and file operations started from the UI are not cancelled by navigation. */
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -30,6 +32,7 @@ class LocusApp : Application() {
         extractor = TextExtractor(this)
         models = ModelStore(this)
         engine = LlamaEngine(this, settings)
-        runner = AgentRunner(this, db, fs, extractor, engine, settings)
+        browser = BrowserController(this)
+        runner = AgentRunner(this, db, fs, extractor, engine, settings, browser)
     }
 }

@@ -29,7 +29,7 @@ data class Node(
     val canMove get() = flags and Document.FLAG_SUPPORTS_MOVE != 0
 }
 
-class FsException(message: String) : Exception(message)
+open class FsException(message: String) : Exception(message)
 
 /**
  * File access restricted to folder trees the user granted through the system picker (Storage Access Framework).

@@ -71,6 +71,8 @@ private fun ApprovalSheet(req: ApprovalRequest, answer: (Boolean) -> Unit) {
                 when (req.risk) {
                     Risk.DESTRUCTIVE -> "Allow these changes?"
                     Risk.CREATE -> "Allow creating these files?"
+                    Risk.NETWORK -> "Allow this web request?"
+                    Risk.INTERACT -> "Allow this action on the web page?"
                     else -> "Allow this action?"
                 },
                 style = type.headlineSmall,
@@ -84,7 +86,8 @@ private fun ApprovalSheet(req: ApprovalRequest, answer: (Boolean) -> Unit) {
                 Pill(req.risk.name, riskColor(req.risk.name))
             }
 
-            if (req.tainted) {
+            val web = req.risk == Risk.NETWORK || req.risk == Risk.INTERACT
+            if (web && req.localDataRead) {
                 Spacer(Modifier.height(16.dp))
                 Row(
                     Modifier.fillMaxWidth().background(C.warn.copy(alpha = 0.10f), RoundedCornerShape(10.dp)).padding(12.dp),
@@ -92,14 +95,24 @@ private fun ApprovalSheet(req: ApprovalRequest, answer: (Boolean) -> Unit) {
                 ) {
                     Icon(Icons.Outlined.WarningAmber, null, tint = C.warn, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Proposed after reading document content. Make sure this matches what you asked for.", style = type.bodyMedium, color = C.warn)
+                    Text("Your files or notes were read in this task. Check that nothing private is being sent below.", style = type.bodyMedium, color = C.warn)
+                }
+            } else if (req.tainted) {
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth().background(C.warn.copy(alpha = 0.10f), RoundedCornerShape(10.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(Icons.Outlined.WarningAmber, null, tint = C.warn, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Proposed after reading document or web content. Make sure this matches what you asked for.", style = type.bodyMedium, color = C.warn)
                 }
             }
 
             if (req.changes.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    if (req.changes.size == 1) "1 change" else "${req.changes.size} changes",
+                    if (web) "Sent to the web" else if (req.changes.size == 1) "1 change" else "${req.changes.size} changes",
                     style = type.labelSmall, color = C.textFaint,
                 )
                 Spacer(Modifier.height(6.dp))

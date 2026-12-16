@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Settings
@@ -46,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.locus.ui.browser.BrowserScreen
 import app.locus.ui.chat.ActivityScreen
 import app.locus.ui.chat.ApprovalHost
 import app.locus.ui.chat.ChatScreen
@@ -64,6 +66,7 @@ object Routes {
     const val ONBOARDING = "onboarding"
     fun chat(id: Long = -1) = "chat/$id"
     const val ACTIVITY = "activity"
+    const val BROWSER = "browser"
     const val FILES = "files"
     const val MODELS = "models"
     const val MEMORY = "memory"
@@ -78,6 +81,7 @@ private data class Dest(val route: String, val label: String, val icon: ImageVec
 
 private val destinations = listOf(
     Dest(Routes.ACTIVITY, "Activity", Icons.Outlined.AccountTree),
+    Dest(Routes.BROWSER, "Browser", Icons.Outlined.Language),
     Dest(Routes.FILES, "Files", Icons.Outlined.Folder),
     Dest(Routes.MODELS, "Models", Icons.Outlined.Psychology),
     Dest(Routes.MEMORY, "Memory", Icons.Outlined.Memory),
@@ -133,6 +137,7 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
                     ChatScreen(conversationId = e.arguments?.getLong("id") ?: -1L)
                 }
                 composable(Routes.ACTIVITY) { ActivityScreen() }
+                composable(Routes.BROWSER) { BrowserScreen() }
                 composable(Routes.FILES) { FilesScreen() }
                 composable(Routes.MODELS) { ModelsScreen() }
                 composable(Routes.MEMORY) { MemoryScreen() }

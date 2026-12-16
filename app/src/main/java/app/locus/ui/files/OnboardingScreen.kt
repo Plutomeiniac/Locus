@@ -169,7 +169,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         Point(Icons.Outlined.PhoneAndroid, "Runs on this phone", "The AI model runs entirely on your device. Your files and conversations never leave it.")
                         Point(Icons.Outlined.FolderOpen, "Only the folders you choose", "You decide which folders it can see. Nothing else is reachable.")
                         Point(Icons.Outlined.Undo, "Asks before changing things", "Moving, renaming and deleting always need your approval, and every change can be undone.")
-                        Point(Icons.Outlined.Lock, "Internet only for the model", "The network is used only to download the model from huggingface.co. No account, no analytics, no uploads.")
+                        Point(Icons.Outlined.Lock, "Internet only if you allow it", "The network downloads the model from huggingface.co. Web search and browsing are optional and off by default; your files are never sent without your approval. No account, no analytics.")
                     }
                     1 -> {
                         Heading("Your phone", "Locus picks a model that runs well on this device.")

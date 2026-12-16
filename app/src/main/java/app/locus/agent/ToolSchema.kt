@@ -22,6 +22,10 @@ enum class Risk {
     DESTRUCTIVE,
     /** App-internal state such as memory. Runs automatically. */
     INTERNAL,
+    /** Sends a request to the internet (search, open a page or link). Needs approval once local data was read. */
+    NETWORK,
+    /** Types into or presses a control on a web page. Always needs approval. */
+    INTERACT,
 }
 
 enum class ParamType(val json: String) { STRING("string"), INTEGER("integer"), BOOLEAN("boolean"), STRING_ARRAY("array") }

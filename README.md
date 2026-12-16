@@ -107,6 +107,21 @@ Back up the keystore. Without it you cannot ship an update that keeps user data.
 
 ## Privacy
 
-The only network traffic is to `huggingface.co` and its download CDN, for model search and
-model downloads. Conversations, files and memories never leave the phone. Android backup is
-disabled, so app data is not copied to cloud backups.
+By default the only network traffic is to `huggingface.co` and its download CDN, for model
+search and model downloads. Conversations, files and memories never leave the phone. Android
+backup is disabled, so app data is not copied to cloud backups.
+
+**Internet tools (optional, off by default).** Settings → Agent & safety → Internet tools lets
+the agent search the web (DuckDuckGo's HTML endpoint) and drive an in-app browser. When it is on:
+
+- Search queries go to `html.duckduckgo.com`, and pages the agent opens are loaded from those
+  websites, like in any browser. Web content is treated as untrusted data.
+- Once a task has read your files, an attachment or saved notes, every web request needs your
+  approval, and the approval shows the exact URL or query. Typing into a page and pressing any
+  button always needs approval, showing the text, the element and the site. Locus never types
+  passwords.
+- The Browser screen shows the same page the agent uses. You can log in to sites there yourself;
+  cookies are kept on the phone. The browser only loads http(s) pages (cleartext http is blocked
+  by the app's network policy), with no file access, downloads, location, camera or microphone.
+
+When the setting is off, the web tools are not offered to the model at all.

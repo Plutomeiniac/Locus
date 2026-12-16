@@ -35,6 +35,8 @@ internal fun riskColor(risk: String?): Color = when (risk) {
     "DESTRUCTIVE" -> C.danger
     "CREATE" -> C.info
     "READ" -> C.textMuted
+    "NETWORK" -> C.info
+    "INTERACT" -> C.warn
     else -> C.textFaint
 }
 
