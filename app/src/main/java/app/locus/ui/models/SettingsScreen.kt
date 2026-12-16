@@ -169,7 +169,11 @@ fun SettingsScreen() {
                 item { SectionHeader("Agent & safety") }
                 item {
                     Column {
-                        SliderRow("Max steps per task", s.maxSteps.toFloat(), 1f..40f, { "${it.toInt()}" }, steps = 38) { v -> save { it.copy(maxSteps = v.toInt()) } }
+                        // The last slider position (41) means unlimited, stored as 0.
+                        SliderRow("Max steps per task", (if (s.maxSteps == 0) 41 else s.maxSteps).toFloat(), 1f..41f,
+                            { if (it.toInt() >= 41) "Unlimited" else "${it.toInt()}" }, steps = 39) { v -> save { it.copy(maxSteps = if (v.toInt() >= 41) 0 else v.toInt()) } }
+                        if (s.maxSteps == 0) Text("Unlimited: long tasks run until done, you press Stop, or the agent starts repeating itself. Each step costs time and battery.",
+                            style = MaterialTheme.typography.bodySmall, color = C.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
                         SwitchRow("Ask before writing after reading documents", s.approveWritesAfterReading,
                             subtitle = "Text inside documents could try to steer the agent; you confirm every change it makes afterwards.") { v ->
                             save { it.copy(approveWritesAfterReading = v) }

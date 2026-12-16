@@ -31,6 +31,7 @@ sealed interface AgentEvent {
 data class ApprovalRequest(val tool: String, val summary: String, val risk: Risk, val changes: List<PlannedChange>, val tainted: Boolean, val localDataRead: Boolean = false)
 
 data class AgentConfig(
+    /** 0 = unlimited (the repeat guard and the user's Stop still end a task). */
     val maxSteps: Int = 12,
     val maxCallsPerStep: Int = 4,
     val maxTokensPerStep: Int = 1024,
@@ -46,7 +47,9 @@ data class AgentConfig(
     val contextChars: Int = 8192 * 3,
     /** Context window in tokens; the prompt plus [maxTokensPerStep] must fit. 0 = only use [contextChars]. */
     val contextTokens: Int = 0,
-)
+) {
+    val stepLimit get() = if (maxSteps <= 0) Int.MAX_VALUE else maxSteps
+}
 
 class AgentLoop(
     private val gen: Generator,
@@ -66,7 +69,7 @@ class AgentLoop(
         val seenResults = HashSet<String>()
         var stale = 0          // consecutive steps that produced nothing new
         var nudged = false
-        for (step in 1..config.maxSteps) {
+        for (step in 1..config.stepLimit) {
             coroutineContext.ensureActive()
             emit(AgentEvent.Step(step))
             val prompt = fitPrompt(system, history)
@@ -100,7 +103,7 @@ class AgentLoop(
                 history += ChatMsg("tool", result.take(Tools.MAX_RESULT).let { if (result.length > Tools.MAX_RESULT) "$it\n[truncated]" else it })
             }
             stale = if (learned) 0 else stale + 1
-            if (stale >= 2 || step == config.maxSteps - 1) {
+            if (stale >= 2 || step == config.stepLimit - 1) {
                 history += ChatMsg("tool", NUDGE)
                 nudged = true
             }

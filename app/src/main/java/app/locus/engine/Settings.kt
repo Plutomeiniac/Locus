@@ -30,6 +30,7 @@ data class AppSettings(
     val gpu: Boolean = false,
     val gpuLayers: Int = 99,
     val flashAttn: Boolean = true,
+    /** 0 = unlimited. */
     val maxSteps: Int = 12,
     val approveWritesAfterReading: Boolean = true,
     val thermalGuard: Boolean = true,
@@ -109,7 +110,7 @@ class SettingsRepo(private val context: Context) {
             gpu = p[K.gpu] ?: d.gpu,
             gpuLayers = (p[K.gpuLayers] ?: d.gpuLayers).coerceIn(0, 999),
             flashAttn = p[K.fa] ?: d.flashAttn,
-            maxSteps = (p[K.maxSteps] ?: d.maxSteps).coerceIn(1, 40),
+            maxSteps = (p[K.maxSteps] ?: d.maxSteps).coerceIn(0, 40),
             approveWritesAfterReading = p[K.approveWrites] ?: d.approveWritesAfterReading,
             thermalGuard = p[K.thermal] ?: d.thermalGuard,
             internetTools = p[K.internet] ?: d.internetTools,

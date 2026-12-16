@@ -307,6 +307,11 @@ class AgentLoopTest {
         assertTrue(asked.none { it.risk == Risk.INTERACT })
     }
 
+    @Test fun zeroMaxStepsMeansUnlimited() {
+        assertEquals(Int.MAX_VALUE, AgentConfig(maxSteps = 0).stepLimit)
+        assertEquals(12, AgentConfig(maxSteps = 12).stepLimit)
+    }
+
     @Test fun phoneScreenIsFormattedWithNumberedElements() {
         val s = PhoneTools.format(Screen("Settings", "Wi-Fi", listOf(PhoneElement(1, "switch(on)", "Wi-Fi", "Settings"), PhoneElement(2, "input", "password", "Settings", password = true))))
         assertTrue(s.contains("[1] switch(on) \"Wi-Fi\""))
