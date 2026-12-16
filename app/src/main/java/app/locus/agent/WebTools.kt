@@ -158,7 +158,7 @@ class WebTools(private val browser: Browser, private val search: suspend (String
         }
     }
 
-    val browserOpen = tool("browser_open", "Open a web page in the in-app browser and return its text and numbered elements.", Risk.NETWORK,
+    val browserOpen = tool("browser_open", "Open a web page in Locus's built-in browser and return its text and numbered elements. If the user names another app (Brave, Chrome...), use phone_open_url instead.", Risk.NETWORK,
         p("url", "Web address, e.g. https://example.com", maxLength = 2000),
     ) { a, ctx ->
         val url = WebUrl.normalize(a.str("url")) ?: throw WebException("Only http and https web addresses can be opened.")

@@ -289,6 +289,7 @@ class AgentLoopTest {
         override suspend fun home() {}
         override suspend fun openApp(name: String) = if (name == "Messages") "Messages" else null
         override fun appLabels() = listOf("Messages")
+        override suspend fun openUrl(url: String, app: String) = if (app == "Brave") "Brave" else null
     }
 
     @Test fun phoneTapsAskUnlessAutoApprovedAndScreenReadsGuardTheWeb() = runBlocking {

@@ -22,6 +22,8 @@ interface Phone {
     /** Launches the best match for [name]; returns its label, or null with no match. */
     suspend fun openApp(name: String): String?
     fun appLabels(): List<String>
+    /** Opens [url] in the installed app best matching [app] (e.g. a browser). Returns its label, or null with no match. */
+    suspend fun openUrl(url: String, app: String): String?
 }
 
 class PhoneException(message: String) : app.locus.storage.FsException(message)
@@ -32,7 +34,7 @@ class PhoneException(message: String) : app.locus.storage.FsException(message)
  * auto-approve for phone actions.
  */
 class PhoneTools(private val phone: Phone) {
-    fun all(): List<Tool> = listOf(openApp, readScreen, tap, type, scroll, back, home)
+    fun all(): List<Tool> = listOf(openUrl, openApp, readScreen, tap, type, scroll, back, home)
 
     private fun ready() { if (!phone.enabled) throw PhoneException("Phone control is off. Ask the user to turn on Locus in Settings > Accessibility.") }
 
@@ -53,6 +55,19 @@ class PhoneTools(private val phone: Phone) {
         Plan("Open app ${quote(name)}", Risk.INTERNAL) {
             phone.openApp(name) ?: throw PhoneException("No app named ${quote(name)}. Installed apps include: " +
                 phone.appLabels().sortedBy { it.lowercase() }.joinToString(", ").take(1500))
+            read(ctx)
+        }
+    }
+
+    val openUrl = tool("phone_open_url", "Open a web address in a specific app the user named, e.g. Brave, Chrome or YouTube, and return its screen.", Risk.NETWORK,
+        p("url", "Web address, e.g. https://example.com", maxLength = 2000),
+        p("app", "App name the user asked for, e.g. Brave", maxLength = 100),
+    ) { a, ctx ->
+        ready()
+        val url = WebUrl.normalize(a.str("url")) ?: throw PhoneException("Only http and https web addresses can be opened.")
+        val app = a.str("app").trim()
+        Plan("Open $url in $app", Risk.NETWORK, listOf(PlannedChange("open", url, app))) {
+            phone.openUrl(url, app) ?: throw PhoneException("No installed app named ${quote(app)} can open web links.")
             read(ctx)
         }
     }

@@ -1,6 +1,7 @@
 package app.locus.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -105,6 +106,7 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
     val conversations by app.db.chat().conversations().collectAsStateWithLifecycle(emptyList())
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
+    var deleting by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<app.locus.data.ConversationEntity?>(null) }
 
     val navigate: (String) -> Unit = { route ->
         scope.launch { drawer.close() }
@@ -126,7 +128,8 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
                     SectionHeader("Recent")
                     LazyColumn(Modifier.weight(1f)) {
                         items(conversations.take(40), key = { it.id }) { c ->
-                            DrawerItem(c.title.ifBlank { "Chat" }, Icons.Outlined.ChatBubbleOutline, backStack?.arguments?.getLong("id") == c.id && current?.startsWith("chat") == true, small = true) {
+                            DrawerItem(c.title.ifBlank { "Chat" }, Icons.Outlined.ChatBubbleOutline, backStack?.arguments?.getLong("id") == c.id && current?.startsWith("chat") == true, small = true,
+                                onLongClick = { deleting = c }) {
                                 navigate(Routes.chat(c.id))
                             }
                         }
@@ -155,6 +158,25 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
                 composable(Routes.PERFORMANCE) { PerformanceScreen() }
                 composable(Routes.SETTINGS) { SettingsScreen() }
             }
+            deleting?.let { c ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { deleting = null },
+                    containerColor = C.surfaceHigh,
+                    title = { Text("Delete \"${c.title.ifBlank { "Chat" }.take(40)}\"?", style = MaterialTheme.typography.titleMedium) },
+                    text = { Text("This chat and its messages are deleted from this phone. Files and History are not affected.", color = C.textMuted) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            deleting = null
+                            val open = backStack?.arguments?.getLong("id") == c.id
+                            scope.launch {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.chat().deleteMessages(c.id); app.db.chat().deleteConversation(c.id) }
+                                if (open) navigate(Routes.chat())
+                            }
+                        }) { Text("Delete", color = C.danger) }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+                )
+            }
             // Approval requests can arrive while any screen is showing.
             ApprovalHost()
             SkillInstallHost()
@@ -162,10 +184,11 @@ fun AppScaffold(startOnboarding: Boolean, pendingShare: Boolean) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun DrawerItem(label: String, icon: ImageVector, selected: Boolean, small: Boolean = false, onClick: () -> Unit) {
+private fun DrawerItem(label: String, icon: ImageVector, selected: Boolean, small: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .then(if (selected) Modifier.padding(0.dp) else Modifier)
             .padding(horizontal = 12.dp, vertical = if (small) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -180,6 +180,18 @@ class PhoneControl(private val app: android.content.Context) : Phone {
         return hit.second
     }
 
+    override suspend fun openUrl(url: String, app: String): String? {
+        val q = app.trim().lowercase()
+        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        val handlers = this.app.packageManager.queryIntentActivities(view, PackageManager.MATCH_ALL)
+            .map { it to it.loadLabel(this.app.packageManager).toString() }
+        val hit = handlers.firstOrNull { it.second.lowercase() == q } ?: handlers.firstOrNull { it.second.lowercase().startsWith(q) }
+            ?: handlers.firstOrNull { it.second.lowercase().contains(q) || it.first.activityInfo.packageName.contains(q) } ?: return null
+        svc.startActivity(view.setPackage(hit.first.activityInfo.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        delay(2500)   // page load
+        return hit.second
+    }
+
     private suspend fun settle() = delay(900)
 
     private fun labelOf(pkg: String): String = runCatching {
